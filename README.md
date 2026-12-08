@@ -4,12 +4,29 @@ Vehicles for Godot 4: a catalogue of definitions, handling as layered configurat
 
 GameSpice addon, MIT licensed, built with Claude Code. `examples/vehicle_selftest.tscn` is the headless test. Several games in [Zee's Games](https://zeesgames.com) put players in vehicles with it, on live servers built from GameSpice addons. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/vehicle/issues).
 
-## Install
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Catalogue of vehicle definitions, handling as layered configuration | Works |
+| Seats as data | Works |
+| Safe handover on entry and exit, even upside down or at speed | Works |
+| Server-authoritative driving | Works |
+| Chassis kinds: `WHEELED` (`VehicleBody3D`), `HOVER` (raycast suspension), `CUSTOM`, or your own `GSVehicleChassis` | Works |
+| Autopilot along a route for bots and delivery vehicles (`GSVehicleDriver`) | Works |
+| Route planning | Not here: routes come from GameSpice NPC, a spline or a config file |
+
+## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_vehicle/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-vehicle in *Project > Project Settings > Plugins*.
 
 GameSpice Core is the only dependency.
+
+```bash
+git clone https://github.com/gamespice-platform/vehicle
+cp -r vehicle/addons/gs_vehicle your-project/addons/   # then enable the plugin; copy gs_core too
+```
 
 ## Use
 
@@ -86,6 +103,12 @@ It steers in the vehicle's own frame, brakes for corners, slows towards the last
 ## Testing
 
 Import the project once, then run `examples/vehicle_selftest.tscn` headless with Godot. It exits non-zero on failure.
+
+## Documentation
+
+- [`docs/driving.md`](docs/driving.md): Driving: chassis, handling, the bot driver, and the network.
+- [`docs/handover.md`](docs/handover.md): The handover, the spawner, and a vehicle's lifetime.
+- [`docs/history.md`](docs/history.md): History.
 
 ## Used by
 
