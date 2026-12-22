@@ -200,6 +200,28 @@ func _check_carving() -> void:
 	_check(GSVehicleDebris.carve(whole, AABB(Vector3(5, 5, 5), Vector3.ONE)) == null, "and a region with nothing in it carves nothing")
 
 	whole.queue_free()
+	_check_native_carving()
+
+
+## The native cut takes the same triangles in the same order as the script, over an indexed and an unindexed surface.
+func _check_native_carving() -> void:
+	var ball := SphereMesh.new()
+	var loose := ball.get_mesh_arrays()
+	var verts: PackedVector3Array = loose[Mesh.ARRAY_VERTEX]
+	var region := AABB(Vector3(-0.2, -1, -1), Vector3(2, 1.3, 2))
+	var by_script := GSVehicleDebris.ScriptCut.new()
+	var chosen := GSVehicleDebris._cutter()
+	by_script.begin(region)
+	chosen.call(&"begin", region)
+	var same := true
+	for idx: PackedInt32Array in [loose[Mesh.ARRAY_INDEX], PackedInt32Array()]:
+		same = same and by_script.split(verts, idx) == chosen.call(&"split", verts, idx)
+		same = same and by_script.kept() == chosen.call(&"kept") and by_script.cut() == chosen.call(&"cut")
+	_check(same and by_script.bounds() == chosen.call(&"bounds"), "the native cut is the script's, corner for corner",
+		"native %s" % ClassDB.class_exists(GSVehicleDebris.CUT_CLASS))
+	GSVehicleDebris.native_carve = false
+	_check(GSVehicleDebris._cutter() is GSVehicleDebris.ScriptCut, "and native_carve off keeps the script")
+	GSVehicleDebris.native_carve = true
 
 
 ## Tyre wear, fatigue, and a wreck: a crash that tears a vehicle apart and ends in an explosion.

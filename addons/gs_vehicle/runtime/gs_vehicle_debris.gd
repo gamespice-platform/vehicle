@@ -26,6 +26,12 @@ extends Node3D
 ## Nothing lighter, so a mirror's glass does not skate off at the speed of light.
 @export var min_mass: float = 2.0
 
+## GameSpice Sim's class that sorts the triangles of [method carve]; without it [ScriptCut] does.
+const CUT_CLASS := &"GSSimMeshCut"
+
+## Off: [method carve] sorts the triangles in script.
+static var native_carve := true
+
 var _live: Array[RigidBody3D] = []
 var _age: Dictionary = {}
 
@@ -80,6 +86,12 @@ func spawn_box(where: Transform3D, size: Vector3, material: Material, velocity: 
 	return body
 
 
+static func _cutter() -> RefCounted:
+	if native_carve and ClassDB.class_exists(CUT_CLASS):
+		return ClassDB.instantiate(CUT_CLASS)
+	return ScriptCut.new()
+
+
 ## Moves the triangles of [param mesh] whose middle is inside [param region] (in the mesh's own
 ## frame) onto a new [MeshInstance3D] beside it, with the same materials, so a part of a one-piece
 ## model can come off on its own. Returns the new node (already in the tree, where the old one is),
@@ -91,33 +103,17 @@ static func carve(mesh: MeshInstance3D, region: AABB) -> MeshInstance3D:
 	var keep_mesh := ArrayMesh.new()
 	var cut_mesh := ArrayMesh.new()
 	var any := false
-	var bounds := AABB()
-	var has_bounds := false
+	var cutter := _cutter()
+	cutter.call(&"begin", region)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 	for s in mesh.mesh.get_surface_count():
 		var arrays := mesh.mesh.surface_get_arrays(s)
 		var material := mesh.get_active_material(s)
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
-
-		if idx.is_empty():
-			idx.resize(verts.size())
-			for i in verts.size():
-				idx[i] = i
-
-		var keep := PackedInt32Array()
-		var cut := PackedInt32Array()
-
-		for k in range(0, idx.size() - 2, 3):
-			var middle := (verts[idx[k]] + verts[idx[k + 1]] + verts[idx[k + 2]]) / 3.0
-			var inside := region.has_point(middle)
-			var dest := cut if inside else keep
-			dest.append(idx[k]); dest.append(idx[k + 1]); dest.append(idx[k + 2])
-
-			if inside:
-				for v in [verts[idx[k]], verts[idx[k + 1]], verts[idx[k + 2]]]:
-					bounds = AABB(v, Vector3.ZERO) if not has_bounds else bounds.expand(v)
-					has_bounds = true
+		var _hit: bool = cutter.call(&"split", verts, idx)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		var keep: PackedInt32Array = cutter.call(&"kept")  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		var cut: PackedInt32Array = cutter.call(&"cut")  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 		if not cut.is_empty():
 			any = true
@@ -139,7 +135,7 @@ static func carve(mesh: MeshInstance3D, region: AABB) -> MeshInstance3D:
 	out.transform = mesh.transform
 	out.name = "%s_cut" % mesh.name
 	# The piece's own box, kept on its mesh (which a duplicate shares), for culling and for _bounds.
-	cut_mesh.custom_aabb = bounds
+	cut_mesh.custom_aabb = cutter.call(&"bounds")  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 	if mesh.get_parent() != null:
 		mesh.get_parent().add_child(out)
 	return out
@@ -259,3 +255,53 @@ func _add_box(body: RigidBody3D, box: AABB, where: Transform3D) -> void:
 
 func describe() -> Dictionary:
 	return {"live": _live.size(), "budget": budget, "thrown": thrown_count}
+
+
+## The triangles of a mesh inside and outside a region, a surface at a time: GSSimMeshCut's calls in script.
+class ScriptCut extends RefCounted:
+	var _region := AABB()
+	var _bounds := AABB()
+	var _has_bounds := false
+	var _keep := PackedInt32Array()
+	var _cut := PackedInt32Array()
+
+	func begin(region: AABB) -> void:
+		_region = region
+		_has_bounds = false
+		_bounds = AABB()
+
+	## Sorts one surface; an empty [param idx] takes the corners in order. True when anything comes off.
+	func split(verts: PackedVector3Array, idx: PackedInt32Array) -> bool:
+		_keep = PackedInt32Array()
+		_cut = PackedInt32Array()
+		if idx.is_empty():
+			idx.resize(verts.size())
+			for i in verts.size():
+				idx[i] = i
+		for k in range(0, idx.size() - 2, 3):
+			var a := verts[idx[k]]
+			var b := verts[idx[k + 1]]
+			var c := verts[idx[k + 2]]
+			if not _region.has_point((a + b + c) / 3.0):
+				_keep.append(idx[k])
+				_keep.append(idx[k + 1])
+				_keep.append(idx[k + 2])
+				continue
+			_cut.append(idx[k])
+			_cut.append(idx[k + 1])
+			_cut.append(idx[k + 2])
+			if not _has_bounds:
+				_bounds = AABB(a, Vector3.ZERO)
+				_has_bounds = true
+			_bounds = _bounds.expand(a).expand(b).expand(c)
+		return not _cut.is_empty()
+
+	func kept() -> PackedInt32Array:
+		return _keep
+
+	func cut() -> PackedInt32Array:
+		return _cut
+
+	## The box of every corner cut since [method begin].
+	func bounds() -> AABB:
+		return _bounds

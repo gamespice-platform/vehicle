@@ -20,5 +20,6 @@ extends RefCounted
 #    wire), GSVehicleBreakage (feels contact and landing hits, burst tyres and lost wheels
 #    that drag and pull, mass taken off with a load), GSVehicleDebris (budgeted loose pieces,
 #    carve() for a one-piece model), GSVehicleBreakage.harm_gate; GSVehicleWheeled.wheels(), set_wheel_grip(), wheel_grip().
-const LEVEL := 3
+# 4: GSVehicleDebris.native_carve: carve() sorts its triangles in GameSpice Sim's GSSimMeshCut when that is loaded.
+const LEVEL := 4
 const OLDEST := 1
