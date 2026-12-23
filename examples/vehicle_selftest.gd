@@ -15,7 +15,7 @@ extends "res://examples/vehicle_selftest_replication.gd"
 
 const DriverTests := preload("vehicle_selftest_driver.gd")
 
-const CHECKS := 231
+const CHECKS := 233
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
