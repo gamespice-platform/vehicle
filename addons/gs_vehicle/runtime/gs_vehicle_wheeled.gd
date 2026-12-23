@@ -221,6 +221,27 @@ func _drive(command: GSVehicleCommand, _delta: float) -> void:
 	_set_rear_grip(command.handbrake and tunables.handbrake_grip_fraction < 1.0)
 
 
+func _stock_script() -> Script:
+	return GSVehicleWheeled
+
+
+func _make_rig() -> RefCounted:
+	var body := vehicle.node as VehicleBody3D
+	if body == null:
+		return null
+	var held := PackedByteArray()
+	for wheel in _wheels:
+		held.append(1 if _handbrake_wheels.has(wheel) else 0)
+	var rig: RefCounted = ClassDB.instantiate(GSVehicleBatch.RIG_CLASS)
+	return rig if rig.set_wheeled(body, tunables, _wheels, held, _driven_wheels.size()) else null
+
+
+func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
+	super(command, to)
+	if command.handbrake or _rear_grip_held:
+		_set_rear_grip(command.handbrake and tunables.handbrake_grip_fraction < 1.0)
+
+
 ## The length of one physics step, in seconds, which is what turns a force into the
 ## impulse Godot's wheel wants. The body's own figure rather than the delta [method drive]
 ## was handed: a game may tick its vehicles at its own rate, and the brake is applied

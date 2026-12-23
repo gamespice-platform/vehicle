@@ -10,6 +10,7 @@ addons/gs_vehicle/core/gs_vehicle_seat.gd
 addons/gs_vehicle/core/gs_vehicle_tunables.gd
 addons/gs_vehicle/gs_vehicle_api.gd
 addons/gs_vehicle/net/gs_vehicle_net_sync.gd
+addons/gs_vehicle/runtime/gs_vehicle_batch.gd
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd
 addons/gs_vehicle/runtime/gs_vehicle_chassis.gd
 addons/gs_vehicle/runtime/gs_vehicle_debris.gd

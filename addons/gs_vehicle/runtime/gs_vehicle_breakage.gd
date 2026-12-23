@@ -23,6 +23,14 @@ extends Node
 
 const CHANNEL := "vehicle.breakage"
 
+## GameSpice Sim's twin of [method _feel] and [method _drive_wheels]; without it they run in script.
+const FEEL_CLASS := &"GSSimVehicleBreakage"
+const FEEL_HOOKS: PackedStringArray = ["_feel", "_drive_wheels"]
+const DAMAGE_HOOKS: PackedStringArray = ["wheel_state", "wear_of"]
+
+## Off: what a body feels is worked out in script. Read at [method setup].
+static var native_feel := true
+
 ## A part came off, a tyre burst or a wheel came away. [param event] is [GSVehicleDamage]'s
 ## with [code]at[/code] (world position) and [code]velocity[/code] (what the piece left with) added.
 signal broke(event: Dictionary)
@@ -84,6 +92,8 @@ var _parts: Dictionary = {}
 var _start_mass: float = 0.0
 var _prev_v: Vector3 = Vector3.ZERO
 var _mirror_last: Vector3 = Vector3.ZERO
+var _native: RefCounted = null
+var _native_damage: GSVehicleDamage = null
 
 
 ## Binds to [param p_body], its [param p_damage] and (for a wheeled body) its [param p_chassis].
@@ -125,6 +135,8 @@ func setup(p_body: RigidBody3D, p_damage: GSVehicleDamage, p_chassis: GSVehicleW
 	if simulate:
 		body.contact_monitor = true
 		body.max_contacts_reported = maxi(body.max_contacts_reported, 8)
+
+	_native = _twin()
 
 	return GSResult.success(self)
 
@@ -182,10 +194,74 @@ func _physics_process(delta: float) -> void:
 	if body == null or damage == null:
 		return
 
+	if _native != null and damage != _native_damage:
+		_take_damage_model()
+
+	if _native != null:
+		if simulate:
+			_feel_native()
+		_drive_wheels_native(delta)
+		return
+
 	if simulate:
 		_feel()
 
 	_drive_wheels(delta)
+
+
+## The native twin, watching this body, or null when a step is overridden or GameSpice Sim is not loaded.
+func _twin() -> RefCounted:
+	if not native_feel or not ClassDB.class_exists(FEEL_CLASS) or _overridden():
+		return null
+	var twin: RefCounted = ClassDB.instantiate(FEEL_CLASS)
+	_native_damage = damage
+	return twin if twin.load(body, damage, _wheels) else null
+
+
+func _overridden() -> bool:
+	return (
+		GSNativeHooks.overridden(self, GSVehicleBreakage, FEEL_HOOKS, "vehicle breakage")
+		or GSNativeHooks.overridden(damage, GSVehicleDamage, DAMAGE_HOOKS, "vehicle breakage")
+	)
+
+
+## A game put another [member damage] in after [method setup].
+func _take_damage_model() -> void:
+	_native_damage = damage
+	if _overridden():
+		_prev_v = body.linear_velocity
+		_native = null
+	else:
+		_native.set_damage(damage)
+
+
+func _feel_native() -> void:
+	var felt: PackedFloat64Array = _native.feel(hit_threshold, landing_threshold)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+
+	if felt.size() == 5:
+		var _e := hit(body.to_local(Vector3(felt[1], felt[2], felt[3])), felt[4])
+		felt = _native.land(0, landing_threshold)  # perf-lint: allow dynamic_call only after a hit
+
+	while felt.size() == 2:
+		var i := int(felt[0])
+		_landed(i, felt[1])
+		felt = _native.land(i + 1, landing_threshold)  # perf-lint: allow dynamic_call only after a landing
+
+
+func _drive_wheels_native(delta: float) -> void:
+	var sparks: PackedFloat64Array = _native.drag(delta, simulate)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+
+	for at in range(0, sparks.size(), 5):
+		scraping.emit(int(sparks[at]), Vector3(sparks[at + 1], sparks[at + 2], sparks[at + 3]), sparks[at + 4])  # perf-lint: allow emit_in_loop one public signal per wheel that is scraping, as in _drive_wheels
+
+
+## Wheel [param i] came down on the road at [param down] m/s, [member landing_threshold] or more.
+func _landed(i: int, down: float) -> void:
+	if harm_gate.is_valid() and not bool(harm_gate.call()):  # perf-lint: allow dynamic_call the game's own Callable, only on a landing
+		return
+	last_hit = down
+	last_hit_at = _wheels[i].position
+	_show(damage.hit_wheel(i, down), last_hit_at, down)
 
 
 func _feel() -> void:
@@ -238,10 +314,8 @@ func _feel() -> void:
 
 		if contact and not _was_in_contact[i]:
 			var down := -_last_point_v[i].dot(wheel.get_contact_normal())
-			if down >= landing_threshold and (not harm_gate.is_valid() or bool(harm_gate.call())):
-				last_hit = down
-				last_hit_at = wheel.position
-				_show(damage.hit_wheel(i, down), wheel.position, down)
+			if down >= landing_threshold:
+				_landed(i, down)
 
 		_was_in_contact[i] = contact
 		_last_point_v[i] = point_v

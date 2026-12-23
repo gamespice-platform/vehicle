@@ -74,6 +74,10 @@ What is **not** already there is the part `GSVehicleWheeled` is: wheel propertie
 
 The suite drives a **kinematic toy car** for the driver rather than a `VehicleBody3D`. What is tested is the decision (does it turn the right way, slow for the corner, notice it is stuck), and a real body answers that through a suspension model, a friction model and a solver, none of which is this addon's.
 
+## In Rust when GameSpice Sim is loaded
+
+`GSVehicleSpawner.tick` hands every stock wheeled and hover vehicle to `GSVehicleBatch`, which drives them in one `GSSimVehicles` call; `GSVehicleBreakage` works out what its body felt and its damaged wheels' drag in `GSSimVehicleBreakage`. The GDScript is the spec and the fallback: a chassis, tunables, vehicle or damage script that overrides one of the steps keeps that vehicle on it, and so does calling `chassis.drive()` yourself. `GSVehicleBatch.native_drive = false` and `GSVehicleBreakage.native_feel = false` (before `setup()`) turn it off. The driver, wrecks, debris and what a hit breaks are always script.
+
 ## Parts that come off
 
 `GSVehicleDamage` is the model and has no nodes: parts (an id, a kind, a centre in the body's frame, a reach, a strength, a mass, the drawn node's path) and wheels (a tyre strength that bursts it, a hub strength that takes it off). A hit is a change of speed in m/s at a point, falling off linearly with distance over each part's reach, and anything under `min_share` of a part's strength is ignored, so a long scrape wears nothing while one hard swipe takes a mirror. A hit as a force or an impulse would need a strength table per vehicle mass; a change of speed does not.

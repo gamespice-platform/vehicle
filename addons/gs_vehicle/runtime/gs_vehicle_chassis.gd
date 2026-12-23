@@ -29,6 +29,14 @@ var tunables: GSVehicleTunables = null
 ## tunables' rate rather than jumping, which is what stops a keyboard being a switch.
 var steering: float = 0.0
 
+const CHASSIS_HOOKS: PackedStringArray = ["drive", "_advance_steering", "_drive", "engine_force_for", "step_seconds", "_set_rear_grip"]
+const TUNABLES_HOOKS: PackedStringArray = ["steering_limit_at", "steering_limit", "steering_rate", "steering_return"]
+const VEHICLE_HOOKS: PackedStringArray = ["forward_speed", "velocity", "body", "is_alive"]
+
+var _rig: RefCounted = null
+var _rig_tunables: GSVehicleTunables = null
+var _rig_node: Node = null
+
 
 # --- Called by the spawner ----------------------------------------------------
 
@@ -114,6 +122,49 @@ func _setup() -> GSResult:
 ## Called every simulated tick with a sanitised command.
 func _drive(_command: GSVehicleCommand, _delta: float) -> void:
 	pass
+
+
+## This vehicle as [GSVehicleBatch] drives it natively, or null to keep it on [method drive]. Built on first use and
+## again when the body or the tunables are swapped.
+func native_rig() -> RefCounted:
+	if vehicle == null or tunables == null or not vehicle.is_alive():
+		return null
+	if _rig_tunables != tunables or _rig_node != vehicle.node:
+		_rig_tunables = tunables
+		_rig_node = vehicle.node
+		_rig = null if _overridden() else _make_rig()
+	return _rig
+
+
+func _overridden() -> bool:
+	var system := "vehicle drive"
+	return (
+		GSNativeHooks.overridden(self, _stock_script(), CHASSIS_HOOKS, system)
+		or GSNativeHooks.overridden(tunables, GSVehicleTunables, TUNABLES_HOOKS, system)
+		or GSNativeHooks.overridden(vehicle, GSVehicleInstance, VEHICLE_HOOKS, system)
+	)
+
+
+## The class whose steps the native rig repeats.
+func _stock_script() -> Script:
+	return GSVehicleChassis
+
+
+## The native rig of a stock chassis; null for a kind GameSpice Sim does not know.
+func _make_rig() -> RefCounted:
+	return null
+
+
+## Appends the eight numbers GSSimVehicles.drive reads for this vehicle.
+func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
+	var _a := to.append(command.throttle)
+	var _b := to.append(command.steer)
+	var _c := to.append(command.brake)
+	var _d := to.append(1.0 if command.handbrake else 0.0)
+	var _e := to.append(steering)
+	var _f := to.append(0.0)
+	var _g := to.append(0.0)
+	var _h := to.append(0.0)
 
 
 # --- Helpers ------------------------------------------------------------------

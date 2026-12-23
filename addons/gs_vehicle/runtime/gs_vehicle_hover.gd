@@ -160,6 +160,29 @@ func _drive(command: GSVehicleCommand, delta: float) -> void:
 	body.apply_central_force(-right * sideways * lateral_damping * tunables.mass * delta * 60.0)
 
 
+func _stock_script() -> Script:
+	return GSVehicleHover
+
+
+func _make_rig() -> RefCounted:
+	var body := vehicle.body()
+	if body == null:
+		return null
+	var rig: RefCounted = ClassDB.instantiate(GSVehicleBatch.RIG_CLASS)
+	return rig if rig.set_hover(body, tunables, PackedVector3Array(_mounts)) else null
+
+
+func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
+	var _a := to.append(command.throttle)
+	var _b := to.append(command.steer)
+	var _c := to.append(command.brake)
+	var _d := to.append(1.0 if command.handbrake else 0.0)
+	var _e := to.append(steering)
+	var _f := to.append(ride_height)
+	var _g := to.append(lateral_damping)
+	var _h := to.append(float(ground_mask))
+
+
 func describe() -> Dictionary:
 	var out := super.describe()
 	out["mounts"] = _mounts.size()

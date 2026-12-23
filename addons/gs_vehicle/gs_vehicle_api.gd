@@ -21,5 +21,7 @@ extends RefCounted
 #    that drag and pull, mass taken off with a load), GSVehicleDebris (budgeted loose pieces,
 #    carve() for a one-piece model), GSVehicleBreakage.harm_gate; GSVehicleWheeled.wheels(), set_wheel_grip(), wheel_grip().
 # 4: GSVehicleDebris.native_carve: carve() sorts its triangles in GameSpice Sim's GSSimMeshCut when that is loaded.
-const LEVEL := 4
+# 5: GSVehicleBatch (its native_drive): the spawner drives stock vehicles in one GSSimVehicles call when GameSpice Sim is
+#    loaded; GSVehicleBreakage.native_feel; GSVehicleChassis.native_rig(). Overrides stay in script.
+const LEVEL := 5
 const OLDEST := 1

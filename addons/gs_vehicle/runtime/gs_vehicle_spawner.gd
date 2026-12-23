@@ -156,8 +156,9 @@ func tick(delta: float) -> void:
 		if command == null and vehicle.autopilot != null:
 			command = vehicle.autopilot.drive(vehicle, delta)
 
-		(vehicle.chassis as GSVehicleChassis).drive(command, delta)
+		_batch.drive(vehicle.chassis as GSVehicleChassis, command, delta)
 
+	_batch.flush(delta)
 	_stepping = false
 
 
@@ -536,6 +537,8 @@ func _evacuate(vehicle: GSVehicleInstance) -> void:
 
 ## True while [method tick] runs, which is the only time the exit sweep may query the space.
 var _stepping := false
+
+var _batch := GSVehicleBatch.new()
 
 ## Exits, destructions and removals that arrived between ticks, in arrival order.
 var _deferred: Array[Dictionary] = []
