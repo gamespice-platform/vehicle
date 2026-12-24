@@ -78,4 +78,6 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | Where pieces go and how many | a `GSVehicleDebris` on `breakage.debris` (none on a server: parts are only hidden), its `budget` and `collision_mask` |
 | A client showing the server's losses | `breakage.simulate = false`, then `apply_state(damage.to_dict(), velocities)` |
 
-Deliberately not here: prediction, input, pathfinding, a camera, damage beyond parts and wheels (no deformation, no health per panel on the wire), fuel/gearbox/audio, a helicopter chassis, towing, 2D. [driving](docs/driving.md#deliberately-not-here)
+A host loads the client half (`client/`: camera, HUD, audio, texture tiers) and the bot crew (`crew/`) by path; a server never loads `client/`.
+
+Deliberately not here: prediction, input, pathfinding, damage beyond parts and wheels (no deformation, no health per panel on the wire), fuel/gearbox, a helicopter chassis, towing, 2D. [driving](docs/driving.md#deliberately-not-here)

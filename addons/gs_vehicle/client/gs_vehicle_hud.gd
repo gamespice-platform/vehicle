@@ -1,0 +1,129 @@
+extends Control
+
+## The overlay for somebody in a vehicle: crosshair by weapon kind, the hull and turret
+## indicator, health, ammunition and reload, the seats, and a pilot's speed, altitude and
+## pitch ladder. Draws the values it is handed and reads no game.
+##
+## [codeblock]
+## hud.show_state({
+##     "name": "Tank", "health": 0.8, "kind": "cannon", "ammo": 12, "magazine": 20, "reload": 0.4,
+##     "seats": [{"name": "Driver", "rider": "You", "mine": true}],
+##     "hull_yaw": 0.0, "turret_yaw": 0.3, "view_yaw": 0.3,   # radians; turret absolute
+##     "speed": 12.0, "altitude": 140.0, "pitch": 0.1, "roll": 0.0, "flies": false,
+##     "gun_mark": Vector2(960, 560),   # where the gun points on screen, if not the centre
+## })
+## [/codeblock]
+##
+## No `class_name`: preload this by path.
+
+var ink := Color(0.92, 0.95, 0.9, 0.9)
+var warn := Color(1.0, 0.45, 0.3, 0.95)
+var shade := Color(0.0, 0.0, 0.0, 0.45)
+
+var _state: Dictionary = {}
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+
+
+func show_state(state: Dictionary) -> void:
+	_state = state
+	visible = not state.is_empty()
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _state.is_empty():
+		return
+	var k := clampf(minf(size.x / 1280.0, size.y / 720.0), 0.5, 3.0)
+	var centre := size * 0.5
+	var kind := str(_state.get("kind", ""))
+	if not kind.is_empty():
+		_crosshair(centre, kind, k)
+		var mark: Variant = _state.get("gun_mark")
+		if mark is Vector2:
+			draw_arc(mark, 7.0 * k, 0.0, TAU, 24, ink, 1.5 * k)
+	_panel(k)
+	_seats(k)
+	if _state.has("turret_yaw"):
+		_indicator(Vector2(centre.x, size.y - 90.0 * k), k)
+	if bool(_state.get("flies", false)):
+		_flight(centre, k)
+
+
+func _crosshair(at: Vector2, kind: String, k: float) -> void:
+	var gap := (10.0 if kind == "cannon" else 6.0) * k
+	var reach := (26.0 if kind == "cannon" else 16.0) * k
+	for way: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		draw_line(at + way * gap, at + way * reach, ink, 1.5 * k)
+	if kind == "cannon":
+		# Range drops below the aim point.
+		for i in range(1, 4):
+			var y := reach + i * 12.0 * k
+			draw_line(at + Vector2(-6.0 * k, y), at + Vector2(6.0 * k, y), ink, 1.0 * k)
+	elif kind == "missile":
+		draw_arc(at, 40.0 * k, 0.0, TAU, 32, ink, 1.0 * k)
+	draw_circle(at, 1.5 * k, ink)
+
+
+func _text(at: Vector2, text: String, k: float, colour: Color, px: float = 18.0) -> void:
+	var font := get_theme_default_font()
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, int(px * k), colour)
+
+
+## Bottom centre-right: name, health, ammunition.
+func _panel(k: float) -> void:
+	var at := Vector2(size.x * 0.5 + 90.0 * k, size.y - 120.0 * k)
+	draw_rect(Rect2(at - Vector2(10.0, 24.0) * k, Vector2(240.0, 100.0) * k), shade)
+	_text(at, str(_state.get("name", "")), k, ink)
+	var health := clampf(float(_state.get("health", 1.0)), 0.0, 1.0)
+	var bar := Rect2(at + Vector2(0.0, 12.0) * k, Vector2(220.0, 10.0) * k)
+	draw_rect(bar, shade)
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * health, bar.size.y)), warn if health < 0.3 else ink)
+	if _state.has("ammo"):
+		var reload := float(_state.get("reload", 0.0))
+		var line := "RELOADING %.1f" % reload if reload > 0.0 else "%d / %d" % [int(_state["ammo"]), int(_state.get("magazine", 0))]
+		_text(at + Vector2(0.0, 52.0) * k, line, k, warn if reload > 0.0 else ink, 24.0)
+
+
+## Left, above the bottom corner.
+func _seats(k: float) -> void:
+	var seats: Array = _state.get("seats", [])
+	var at := Vector2(24.0 * k, size.y * 0.62)
+	for i in seats.size():
+		var seat: Dictionary = seats[i]
+		var rider := str(seat.get("rider", ""))
+		var line := "%d  %s%s" % [i + 1, str(seat.get("name", "")), ("  " + rider) if not rider.is_empty() else ""]
+		_text(at + Vector2(0.0, i * 22.0 * k), line, k, ink if bool(seat.get("mine", false)) else Color(ink, 0.55), 16.0)
+
+
+## The hull and where the turret points on it, turned so up is where the player looks.
+func _indicator(at: Vector2, k: float) -> void:
+	var view := float(_state.get("view_yaw", 0.0))
+	var hull := view - float(_state.get("hull_yaw", 0.0))
+	var turret := view - float(_state.get("turret_yaw", 0.0))
+	draw_circle(at, 46.0 * k, shade)
+	var corners := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-14, -24), Vector2(14, -24), Vector2(14, 24), Vector2(-14, 24), Vector2(-14, -24)]:
+		corners.append(at + (corner * k).rotated(hull))
+	draw_polyline(corners, ink, 1.5 * k)
+	draw_line(at, at + Vector2(0.0, -40.0 * k).rotated(turret), ink, 3.0 * k)
+	draw_circle(at, 8.0 * k, ink)
+
+
+func _flight(centre: Vector2, k: float) -> void:
+	_text(centre + Vector2(-230.0, 6.0) * k, "%d km/h" % int(float(_state.get("speed", 0.0)) * 3.6), k, ink, 22.0)
+	_text(centre + Vector2(160.0, 6.0) * k, "ALT %d" % int(float(_state.get("altitude", 0.0))), k, ink, 22.0)
+	var pitch := float(_state.get("pitch", 0.0))
+	var roll := float(_state.get("roll", 0.0))
+	for rung in range(-6, 7):
+		var y := (pitch - deg_to_rad(rung * 10.0)) * 320.0 * k
+		if absf(y) > 170.0 * k:
+			continue
+		var half := (90.0 if rung == 0 else 45.0) * k
+		for side: float in [-1.0, 1.0]:
+			var from := Vector2(side * 30.0 * k, y).rotated(roll)
+			var to := Vector2(side * (30.0 * k + half), y).rotated(roll)
+			draw_line(centre + from, centre + to, ink, 1.0 * k)

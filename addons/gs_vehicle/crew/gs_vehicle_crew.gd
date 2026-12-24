@@ -1,0 +1,204 @@
+extends RefCounted
+
+## Bots in vehicles: which one to get into and which seat, driving it where the game says,
+## and pointing its guns. The game supplies the world through the seams below, seats bots with
+## [code]GSVehicleRide[/code] and applies what [method think] returns.
+##
+## [codeblock]
+## var crew := preload("res://addons/gs_vehicle/crew/gs_vehicle_crew.gd").new()
+## crew.path = func(from, to) -> PackedVector3Array: return nav.route(from, to)
+## crew.goal = func(bot: StringName) -> Variant: return objective_of(bot)      # Vector3 or null
+## crew.target = func(bot, from: Vector3) -> Variant: return enemy_point(bot)  # Vector3 or null
+## var want := crew.board(bot_pos, team, vehicles.live_vehicles(), may_drive)  # {vehicle, seat}
+## var act := crew.think(bot, vehicle, seat_id, delta)   # {command, aim, fire, leave}
+## [/codeblock]
+##
+## Off by default in the sense that nothing here runs unless the game calls it: no node, no
+## timer. No `class_name`: preload this by path.
+
+const Driver := preload("../runtime/gs_vehicle_driver.gd")
+const Command := preload("../core/gs_vehicle_command.gd")
+
+## Metres a bot will walk to a vehicle: a player's, and an empty one.
+const HELP_RANGE := 30.0
+const TAKE_RANGE := 20.0
+## Goals nearer than this are walked.
+const DRIVE_MIN := 25.0
+## Seconds between new routes.
+const REPATH := 4.0
+## Aim error, radians, inside which a gunner fires.
+const ON_TARGET := 0.06
+## A pilot's height above where they took off.
+const CRUISE := 90.0
+
+var path: Callable = Callable()
+var goal: Callable = Callable()
+var target: Callable = Callable()
+## Callable(rider_id) -> bool: whether that rider is a person, whose vehicle bots prefer.
+var is_person: Callable = Callable()
+## Callable(vehicle) -> bool: whether it flies.
+var flies: Callable = Callable()
+
+## Instance id -> {driver, wait, ground}.
+var _driving: Dictionary = {}
+
+
+## Yaw and pitch (radians, yaw 0 = -Z) that look from [param from] at [param to].
+static func angles(from: Vector3, to: Vector3) -> Vector2:
+	var line := to - from
+	return Vector2(atan2(-line.x, -line.z), atan2(line.y, Vector2(line.x, line.z).length()))
+
+
+## The free seat a bot would take: a gun first, then any other, the driver's only when
+## [param may_drive] (and first when nobody is in yet). &"" for none.
+static func pick_seat(vehicle: Object, may_drive: bool) -> StringName:
+	var drives := &""
+	var guns := &""
+	var rides := &""
+	for seat in vehicle.def.seats:
+		if vehicle.is_seat_taken(seat.id):
+			continue
+		if seat.drives:
+			drives = seat.id if drives == &"" else drives
+		elif seat.may_fire:
+			guns = seat.id if guns == &"" else guns
+		else:
+			rides = seat.id if rides == &"" else rides
+	if may_drive and drives != &"" and vehicle.is_empty():
+		return drives
+	if guns != &"":
+		return guns
+	if rides != &"":
+		return rides
+	return drives if may_drive else &""
+
+
+## The vehicle and seat worth walking to from [param at], or {}. A person's vehicle beats a
+## bot's, a bot's beats an empty one; nearer beats farther. [param may_ride] covers vehicles
+## with somebody in, [param may_drive] taking an empty one.
+func board(at: Vector3, team: String, vehicles: Array, may_drive: bool, may_ride: bool = true) -> Dictionary:
+	var best := {}
+	var score := INF
+	for vehicle in vehicles:
+		if not vehicle.is_alive():
+			continue
+		var side := str(vehicle.meta.get(&"team", ""))
+		if not side.is_empty() and side != team:
+			continue
+		var empty: bool = vehicle.is_empty()
+		if empty and not may_drive or not empty and not may_ride:
+			continue
+		var distance := at.distance_to(vehicle.position())
+		if distance > (TAKE_RANGE if empty else HELP_RANGE):
+			continue
+		var seat := pick_seat(vehicle, may_drive)
+		if seat == &"":
+			continue
+		var rank := 2000.0 if empty else 1000.0
+		if not empty and is_person.is_valid():
+			for rider: StringName in vehicle.occupants.values():
+				if bool(is_person.call(rider)):
+					rank = 0.0
+		if rank + distance < score:
+			score = rank + distance
+			best = {"vehicle": vehicle, "seat": seat}
+	return best
+
+
+## One decision for [param bot] in [param seat_id]. {command (driver only, else null),
+## aim: Vector2 or null, fire: bool, leave: bool}.
+func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) -> Dictionary:
+	var out := {"command": null, "aim": null, "fire": false, "leave": false}
+	var seat: Object = vehicle.def.get_seat(seat_id)
+	if seat == null:
+		return out
+
+	if seat.may_aim or seat.may_fire or seat.drives:
+		var at: Variant = target.call(bot, vehicle.position()) if target.is_valid() else null
+		if at is Vector3:
+			out["aim"] = angles(vehicle.position() + Vector3.UP * 2.0, at)
+			out["fire"] = seat.may_fire
+
+	if not seat.drives:
+		return out
+
+	var to: Variant = goal.call(bot) if goal.is_valid() else null
+	var command := Command.new()
+	out["command"] = command
+
+	if flies.is_valid() and bool(flies.call(vehicle)):
+		_fly(vehicle, to, out, command)
+		return out
+
+	var state: Dictionary = _state(vehicle)
+	var driver: Driver = state["driver"]
+	state["wait"] = float(state["wait"]) - delta
+
+	if to is Vector3 and state["wait"] <= 0.0:
+		state["wait"] = REPATH
+		var route: PackedVector3Array = path.call(vehicle.position(), to) if path.is_valid() else PackedVector3Array()
+		if route.is_empty():
+			driver.set_target(to)
+		else:
+			driver.set_route(route)
+
+	if not driver.has_route() or driver.is_arrived():
+		command.brake = 1.0
+		# A transport empties where it was going; a gun platform stays and fights.
+		out["leave"] = driver.is_arrived() and not _armed_driver(vehicle) and out["aim"] == null
+		return out
+
+	out["command"] = driver.drive(vehicle, delta)
+	return out
+
+
+func forget(instance_id: int) -> void:
+	_driving.erase(instance_id)
+
+
+func clear() -> void:
+	_driving.clear()
+
+
+func _state(vehicle: Object) -> Dictionary:
+	if not _driving.has(vehicle.instance_id):
+		_driving[vehicle.instance_id] = {"driver": Driver.new(), "wait": 0.0, "ground": vehicle.position().y}
+	return _driving[vehicle.instance_id]
+
+
+static func _armed_driver(vehicle: Object) -> bool:
+	for seat in vehicle.def.seats:
+		if seat.drives:
+			return seat.may_fire
+	return false
+
+
+## Full power, climb to [constant CRUISE], bank towards the target or the goal. The flight
+## fields are set by name, so a command without them flies nowhere rather than failing.
+func _fly(vehicle: Object, to: Variant, out: Dictionary, command: Command) -> void:
+	var state: Dictionary = _state(vehicle)
+	var basis: Basis = (vehicle.node as Node3D).global_transform.basis.orthonormalized()
+	var forward := -basis.z
+	var here: Vector3 = vehicle.position()
+	command.throttle = 1.0
+
+	var want := Vector2(atan2(-forward.x, -forward.z), 0.0)
+	if to is Vector3:
+		want.x = angles(here, to).x
+	if out["aim"] is Vector2:
+		want = out["aim"]
+		out["fire"] = bool(out["fire"]) and forward.angle_to(Basis.from_euler(Vector3(want.y, want.x, 0.0)) * Vector3.FORWARD) < ON_TARGET * 2.0
+
+	var height := here.y - float(state["ground"])
+	var climb := want.y
+	if height < CRUISE * 0.5:
+		climb = 0.35
+	elif out["aim"] == null:
+		climb = clampf((CRUISE - height) * 0.005, -0.25, 0.25)
+
+	var turn := angle_difference(atan2(-forward.x, -forward.z), want.x)
+	var bank := clampf(-turn, -1.0, 1.0) if height > CRUISE * 0.3 else 0.0
+	command.set(&"pitch", clampf((climb - asin(clampf(forward.y, -1.0, 1.0))) * 2.0, -1.0, 1.0))
+	# Positive roll is right wing down; basis.x.y is the right wing's height.
+	command.set(&"roll", clampf(bank + basis.x.y, -1.0, 1.0))
+	command.set(&"yaw", clampf(-turn, -1.0, 1.0) * 0.3)

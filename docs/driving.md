@@ -105,14 +105,17 @@ Four chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A defi
 
 Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node (the original is hidden, so a repair only shows it again), live in a `GSVehicleDebris` with a budget, and collide only with what its `collision_mask` names, the road: a rigid body comes out differently on two machines, so a piece that could push a vehicle would split a server from its clients. The server decides losses; `to_dict()` carries them as ids and wheel states, and a client's breakage with `simulate = false` shows them through `apply_state` with the velocities the server sent. `GSVehicleDebris.carve` moves the triangles of a one-piece mesh inside a region onto a node of their own, so a model with no separate door can still lose one. It sorts the triangles in Rust when GameSpice Sim is loaded (`GSVehicleDebris.native_carve = false` keeps the script). It is a static call, so a game that cuts its own way calls its own function and hands the node to `throw()`.
 
+## The client half and the crew
+
+`client/` (camera from `def.meta.cameras`, HUD, audio, texture tier) and `crew/GSVehicleCrew` (bots that drive, board and man guns, with the host's nav and targets passed in) are loaded by path by a host that wants them. A dedicated server loads none of `client/`, and nothing else in the addon depends on either.
+
 ## Deliberately not here
 
 - **No prediction.** A decision, not a gap.
 - **No input.** A `GSVehicleCommand` is built by the game from a keyboard, a gamepad or a touch layout. GameSpice Player Controller's sampler is the model, and naming it here would make this addon fail to parse without it. The bot case is `GSVehicleDriver`.
 - **No pathfinding for the driver.**
-- **No camera.** A vehicle camera is a game's, and `on_seated` is where it moves.
 - **No damage model beyond a single health number.** Deformation, per-panel damage and wheels that come off are a game's; GameSpice Combat is where a weapon lives.
-- **No fuel, no gearbox, no engine audio.** Each is a game's, and each would be a number in `meta` rather than a fork.
+- **No fuel, no gearbox.** Each is a game's, and each would be a number in `meta` rather than a fork.
 - **No helicopter chassis.** A rotor craft is a `GSVehicleChassis` subclass by path, as mg-smash-copter's is.
 - **No towing, no trailers, no vehicles carrying vehicles.** A joint between two rigid bodies is a physics problem the seats layer has nothing to say about.
 - **No 2D.** Everything here is `Vector3`.
