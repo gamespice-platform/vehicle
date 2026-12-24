@@ -461,6 +461,11 @@ func attach_chassis(vehicle: GSVehicleInstance) -> GSResult:
 
 	vehicle.chassis = chassis
 
+	# A chassis that can crash says so; only the spawner may take health off. The id, never the vehicle, is captured.
+	if chassis.has_signal(&"impacted"):
+		var id := vehicle.instance_id
+		chassis.connect(&"impacted", func(_speed: float, amount: float) -> void: damage(id, amount, &"crash"))
+
 	return GSResult.success(chassis)
 
 

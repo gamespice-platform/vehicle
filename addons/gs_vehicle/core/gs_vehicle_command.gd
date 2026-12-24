@@ -39,6 +39,17 @@ var exit_requested: bool = false
 var aim_yaw: float = 0.0
 var aim_pitch: float = 0.0
 
+## Flight and stunt controls, -1..1: nose up, roll right and yaw right are positive.
+var pitch: float = 0.0
+var roll: float = 0.0
+var yaw: float = 0.0
+
+## Afterburner, held.
+var boost: bool = false
+
+## Held to do the vehicle's trick (a motorcycle's wheelie).
+var stunt: bool = false
+
 
 static func make(
 	p_throttle: float = 0.0, p_steer: float = 0.0, p_brake: float = 0.0
@@ -84,6 +95,7 @@ func brake_then_reverse(forward_speed: float, stopped_below: float = STOPPED_BEL
 ## player can edit, and a throttle of 40 is 40 times the engine force with nothing
 ## erroring anywhere — the vehicle simply drives at an impossible speed and every other
 ## number stays plausible.
+# hot-script: a few clamps on one object; crossing into Rust costs more than they do.
 func sanitise() -> GSVehicleCommand:
 	throttle = clampf(throttle, -1.0, 1.0)
 	steer = clampf(steer, -1.0, 1.0)
@@ -102,15 +114,55 @@ func sanitise() -> GSVehicleCommand:
 	aim_yaw = 0.0 if is_nan(aim_yaw) else fposmod(aim_yaw, TAU)
 	aim_pitch = 0.0 if is_nan(aim_pitch) else clampf(aim_pitch, -PI * 0.5, PI * 0.5)
 
+	pitch = 0.0 if is_nan(pitch) else clampf(pitch, -1.0, 1.0)
+	roll = 0.0 if is_nan(roll) else clampf(roll, -1.0, 1.0)
+	yaw = 0.0 if is_nan(yaw) else clampf(yaw, -1.0, 1.0)
+
 	return self
 
 
+## The command as it crosses the wire, in [method from_array]'s order. [member exit_requested] is bit 4 of the flags.
+# hot-script: packs one command for the wire, once a tick per local driver.
+func to_array() -> PackedFloat32Array:
+	var flags := int(handbrake) | int(boost) << 1 | int(stunt) << 2 | int(exit_requested) << 3
+	return PackedFloat32Array([throttle, steer, brake, aim_yaw, aim_pitch, pitch, roll, yaw, flags])  # perf-lint: allow alloc one small array per tick, for the wire
+
+
+## A sanitised command from [method to_array]; an idle one for anything of the wrong size.
+static func from_array(data: PackedFloat32Array) -> GSVehicleCommand:
+	var cmd := GSVehicleCommand.new()
+
+	if data.size() != 9:
+		return cmd
+
+	cmd.throttle = data[0]
+	cmd.steer = data[1]
+	cmd.brake = data[2]
+	cmd.aim_yaw = data[3]
+	cmd.aim_pitch = data[4]
+	cmd.pitch = data[5]
+	cmd.roll = data[6]
+	cmd.yaw = data[7]
+	var flags := 0 if is_nan(data[8]) else int(data[8])
+	cmd.handbrake = flags & 1 != 0
+	cmd.boost = flags & 2 != 0
+	cmd.stunt = flags & 4 != 0
+	cmd.exit_requested = flags & 8 != 0
+	return cmd.sanitise()
+
+
+# hot-script: a few comparisons on one object; crossing into Rust costs more than they do.
 func is_idle() -> bool:
 	return (
 		absf(throttle) < 0.001
 		and absf(steer) < 0.001
 		and brake < 0.001
 		and not handbrake
+		and absf(pitch) < 0.001
+		and absf(roll) < 0.001
+		and absf(yaw) < 0.001
+		and not boost
+		and not stunt
 	)
 
 
@@ -120,4 +172,9 @@ func describe() -> Dictionary:
 		"steer": "%.2f" % steer,
 		"brake": "%.2f" % brake,
 		"handbrake": handbrake,
+		"pitch": "%.2f" % pitch,
+		"roll": "%.2f" % roll,
+		"yaw": "%.2f" % yaw,
+		"boost": boost,
+		"stunt": stunt,
 	}

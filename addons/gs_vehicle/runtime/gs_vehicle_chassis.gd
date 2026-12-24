@@ -76,6 +76,31 @@ func apply_body() -> void:
 		rigid.center_of_mass = Vector3(0.0, -tunables.centre_of_mass_drop, 0.0)
 
 
+## Half the size of the body's collision shape, which mounts and hull points come from.
+# hot-script: runs once, at setup.
+func _body_extent(body: RigidBody3D) -> Vector3:
+	for child in body.get_children():
+		var shape := child as CollisionShape3D
+
+		if shape == null or shape.shape == null:
+			continue
+
+		var box := shape.shape as BoxShape3D
+
+		if box != null:
+			return box.size * 0.5
+
+		var sphere := shape.shape as SphereShape3D
+
+		if sphere != null:
+			return Vector3.ONE * sphere.radius
+
+	# A hull nothing could measure. One metre is wrong for almost everything and is
+	# wrong in a way that is visible immediately, which beats a number that happens to
+	# work for the fixture and fails on the first real vehicle.
+	return Vector3.ONE
+
+
 ## One simulated tick of driving.
 func drive(command: GSVehicleCommand, delta: float) -> void:
 	if vehicle == null or not vehicle.is_alive() or tunables == null:

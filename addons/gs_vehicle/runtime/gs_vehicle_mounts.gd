@@ -1,0 +1,228 @@
+extends RefCounted
+
+## One vehicle's turrets and fixed guns, read from [code]def.meta.mounts[/code]: where they aim, how fast they get
+## there, and what is left in them. Damage is the game's: [method try_fire] only says a shot left, and from where.
+## [br][br]
+## Angles are radians relative to the hull: yaw positive to the left, pitch positive up. The server owns [method
+## step] and [method try_fire]; [method pull] and [method apply] carry aim and ammunition to clients.
+
+const Physics := preload("res://addons/gs_vehicle/runtime/gs_vehicle_physics.gd")
+const NATIVE_CLASS := &"GSSimVehicleCraft"
+const ROW := Physics.MOUNT_ROW
+const UNLIMITED := -1
+
+## Off: traverse is stepped in script.
+static var native_step := true
+
+var vehicle: GSVehicleInstance = null
+
+var _ids: Array[StringName] = []
+var _seats: Array[StringName] = []
+var _weapons: Array[Dictionary] = []
+var _rows := PackedFloat64Array()
+var _ammo := PackedInt32Array()
+var _yaw_nodes: Array[Node3D] = []
+var _pitch_nodes: Array[Node3D] = []
+var _muzzles: Array[Node3D] = []
+var _rest := PackedVector2Array()
+var _native: RefCounted = null
+
+
+## The mounts of [param p_vehicle]; a definition with none gives an empty set.
+func setup(p_vehicle: GSVehicleInstance) -> GSResult:
+	vehicle = p_vehicle
+	_ids.clear()
+	_seats.clear()
+	_weapons.clear()
+	_rows.clear()
+	_ammo.clear()
+	_yaw_nodes.clear()
+	_pitch_nodes.clear()
+	_muzzles.clear()
+	_rest.clear()
+
+	if vehicle == null or vehicle.def == null:
+		return GSResult.fail(GSError.CODE_INVALID, "No vehicle to mount anything on.")
+
+	if ClassDB.class_exists(NATIVE_CLASS):
+		_native = ClassDB.instantiate(NATIVE_CLASS)
+
+	var listed: Variant = vehicle.def.meta.get("mounts", [])
+	if not (listed is Array):
+		return GSResult.fail(GSError.CODE_INVALID, "meta.mounts is not a list.", String(vehicle.def.id))
+
+	for entry in listed:
+		if not (entry is Dictionary) or String(entry.get("id", "")) == "":
+			return GSResult.fail(GSError.CODE_INVALID, "A mount needs an id.", String(vehicle.def.id))
+		_add(entry)
+
+	return GSResult.success(self)
+
+
+func _add(entry: Dictionary) -> void:
+	var weapon: Dictionary = entry.get("weapon", {})
+	_ids.append(StringName(entry["id"]))
+	_seats.append(StringName(entry.get("seat", "")))
+	_weapons.append(weapon)
+	var limit := deg_to_rad(float(entry.get("yaw_limit_deg", 180.0)))
+	var rate := deg_to_rad(float(entry.get("traverse_deg_s", 60.0)))
+	_rows.append_array(PackedFloat64Array([
+		0.0, 0.0, 0.0, 0.0, rate, limit, deg_to_rad(float(entry.get("pitch_min_deg", -10.0))),
+		deg_to_rad(float(entry.get("pitch_max_deg", 40.0))), 0.0, 0.0, 0.0,
+	]))
+	var magazine := int(weapon.get("magazine", 0))
+	_ammo.append(magazine if magazine > 0 else UNLIMITED)
+	var yaw_node := _find(entry.get("yaw_path", ""))
+	var pitch_node := _find(entry.get("pitch_path", ""))
+	_yaw_nodes.append(yaw_node)
+	_pitch_nodes.append(pitch_node)
+	_muzzles.append(_find(entry.get("muzzle_path", "")))
+	_rest.append(Vector2(yaw_node.rotation.y if yaw_node != null else 0.0, pitch_node.rotation.x if pitch_node != null else 0.0))
+
+
+func _find(path: Variant) -> Node3D:
+	if vehicle.node == null or String(path) == "":
+		return null
+	return vehicle.node.get_node_or_null(NodePath(String(path))) as Node3D
+
+
+func ids() -> Array[StringName]:
+	return _ids.duplicate()
+
+
+## Where the mounts of [param seat_id] should turn to.
+func set_aim(seat_id: StringName, yaw: float, pitch: float) -> void:
+	if not is_finite(yaw) or not is_finite(pitch):
+		return
+	for i in _ids.size():
+		if _seats[i] == seat_id:
+			_rows[i * ROW + 2] = wrapf(yaw, -PI, PI)
+			_rows[i * ROW + 3] = clampf(pitch, -PI * 0.5, PI * 0.5)
+
+
+## Where [param mount_id] points now, as (yaw, pitch).
+func aim(mount_id: StringName) -> Vector2:
+	var i := _ids.find(mount_id)
+	return Vector2.ZERO if i < 0 else Vector2(_rows[i * ROW], _rows[i * ROW + 1])
+
+
+## Traverses, counts down and finishes reloads.
+# native-twin: GSSimVehicleCraft.mounts
+func step(delta: float) -> void:
+	if _ids.is_empty():
+		return
+	if native_step and _native != null:
+		_rows = _native.mounts(_rows, delta)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+	else:
+		_rows = Physics.mounts(_rows, delta)
+	for i in _ids.size():
+		if _rows[i * ROW + 10] != 0.0:
+			_ammo[i] = int(_weapons[i].get("magazine", 0))
+	_pose()
+
+
+# hot-script: writes node rotations, which only the engine's own call can do; skipped when unchanged.
+func _pose() -> void:
+	for i in _ids.size():
+		var yaw := _rest[i].x + _rows[i * ROW]
+		var pitch := _rest[i].y + _rows[i * ROW + 1]
+		if _yaw_nodes[i] != null and _yaw_nodes[i].rotation.y != yaw:
+			_yaw_nodes[i].rotation.y = yaw
+		if _pitch_nodes[i] != null and _pitch_nodes[i].rotation.x != pitch:
+			_pitch_nodes[i].rotation.x = pitch
+
+
+## The muzzle in the world, pointing down its -Z. From the node when the model has one, else from the hull and aim.
+func muzzle_transform(mount_id: StringName) -> Transform3D:
+	var i := _ids.find(mount_id)
+	if i < 0:
+		return Transform3D.IDENTITY
+	var muzzle := _muzzles[i]
+	if muzzle != null and muzzle.is_inside_tree():
+		return muzzle.global_transform
+	var body := vehicle.node as Node3D
+	var hull := body.global_transform if body != null and body.is_inside_tree() else Transform3D.IDENTITY
+	var turned := Basis(Vector3.UP, _rows[i * ROW]) * Basis(Vector3.RIGHT, _rows[i * ROW + 1])
+	return hull * Transform3D(turned, Vector3.ZERO)
+
+
+## Rounds left; [constant UNLIMITED] for a weapon with no magazine, 0 for no such mount.
+func ammo(mount_id: StringName) -> int:
+	var i := _ids.find(mount_id)
+	return 0 if i < 0 else _ammo[i]
+
+
+func is_reloading(mount_id: StringName) -> bool:
+	var i := _ids.find(mount_id)
+	return i >= 0 and _rows[i * ROW + 9] > 0.0
+
+
+## A shot, or an empty dictionary when the mount is not ready. An emptied magazine starts its own reload.
+func try_fire(mount_id: StringName) -> Dictionary:
+	var i := _ids.find(mount_id)
+	if i < 0 or vehicle == null or not vehicle.is_alive():
+		return {}
+	var at := i * ROW
+	if _rows[at + 8] > 0.0 or _rows[at + 9] > 0.0 or _ammo[i] == 0:
+		return {}
+	var weapon := _weapons[i]
+	var rof := float(weapon.get("rof_rpm", 0.0))
+	_rows[at + 8] = 60.0 / rof if rof > 0.0 else 0.0
+	if _ammo[i] > 0:
+		_ammo[i] -= 1
+		if _ammo[i] == 0:
+			reload(mount_id)
+	var muzzle := muzzle_transform(mount_id)
+	return {
+		"mount_id": mount_id,
+		"seat": _seats[i],
+		"kind": String(weapon.get("kind", "")),
+		"damage": float(weapon.get("damage", 0.0)),
+		"splash_m": float(weapon.get("splash_m", 0.0)),
+		"speed_mps": float(weapon.get("speed_mps", 0.0)),
+		"origin": muzzle.origin,
+		"direction": -muzzle.basis.z.normalized(),
+		"transform": muzzle,
+	}
+
+
+## Starts a reload, unless one is running or the magazine is full or unlimited.
+func reload(mount_id: StringName) -> bool:
+	var i := _ids.find(mount_id)
+	if i < 0 or _ammo[i] == UNLIMITED or _ammo[i] >= int(_weapons[i].get("magazine", 0)) or _rows[i * ROW + 9] > 0.0:
+		return false
+	var seconds := float(_weapons[i].get("reload_s", 0.0))
+	if seconds <= 0.0:
+		_ammo[i] = int(_weapons[i].get("magazine", 0))
+	else:
+		_rows[i * ROW + 9] = seconds
+	return true
+
+
+## What replicates for these mounts, in [method GSVehicleNetSync.specs]' form. Ammunition is rounds + 1 (0 unlimited).
+func specs() -> Array:
+	var out: Array = []
+	for i in _ids.size():
+		out.append({"property": StringName("net_aim_yaw_%d" % i), "type": "UINT", "bits": 12, "interpolated": false})
+		out.append({"property": StringName("net_aim_pitch_%d" % i), "type": "UINT", "bits": 12, "interpolated": false})
+		out.append({"property": StringName("net_ammo_%d" % i), "type": "UINT", "bits": 16, "interpolated": false})
+	return out
+
+
+func pull(into: Object) -> void:
+	for i in _ids.size():
+		into.set(StringName("net_aim_yaw_%d" % i), roundi(wrapf(_rows[i * ROW], 0.0, TAU) / TAU * 4096.0) % 4096)
+		into.set(StringName("net_aim_pitch_%d" % i), clampi(roundi((_rows[i * ROW + 1] / PI + 0.5) * 4095.0), 0, 4095))
+		into.set(StringName("net_ammo_%d" % i), clampi(_ammo[i] + 1, 0, 65535))
+
+
+## A client's copy of the server's aim and ammunition.
+func apply(from: Object) -> void:
+	for i in _ids.size():
+		var yaw: Variant = from.get(StringName("net_aim_yaw_%d" % i))
+		if yaw == null:
+			continue
+		_rows[i * ROW] = wrapf(float(yaw) / 4096.0 * TAU, -PI, PI)
+		_rows[i * ROW + 1] = (float(from.get(StringName("net_aim_pitch_%d" % i))) / 4095.0 - 0.5) * PI
+		_ammo[i] = int(from.get(StringName("net_ammo_%d" % i))) - 1
+	_pose()

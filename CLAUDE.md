@@ -19,7 +19,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | Path | What |
 | --- | --- |
 | `addons/gs_vehicle/core/` | `GSVehicleDef` (checkable without a scene), `GSVehicleCatalogue` (JSON an operator edits), `GSVehicleSeat`, `GSVehicleTunables` (a `GSConfig`), `GSVehicleCommand` (one tick of intent), `GSVehicleInstance`, `GSVehicleDamage` (what has come off, as data), `GSRoadProfile` (a road deck's cross-section: bank and camber, for a game that builds its own road mesh) |
-| `addons/gs_vehicle/runtime/` | `GSVehicleSpawner` (the node a game adds; owns the ride), `GSVehicleRide` (the handover), `GSVehicleChassis` (the subclass point), `GSVehicleWheeled`, `GSVehicleHover`, `GSVehicleDriver`, `GSVehicleBreakage` (hits, burst tyres, lost wheels, parts thrown), `GSVehicleDebris` (the budgeted loose pieces), `GSVehicleWreck` (a crash: tumble, parts torn off by every knock, an explosion event, smoke and fire that follow the damage), `GSVehicleExplosion` (the fireball, drawn) |
+| `addons/gs_vehicle/runtime/` | `GSVehicleSpawner` (the node a game adds; owns the ride), `GSVehicleRide` (the handover), `GSVehicleChassis` (the subclass point), `GSVehicleWheeled`, `GSVehicleHover`, `GSVehicleDriver`, the chassis `gs_vehicle_{craft,tracked,bike,boat,jet}.gd`, `gs_vehicle_mounts.gd` (turrets), `GSVehicleBreakage` (hits, burst tyres, lost wheels, parts thrown), `GSVehicleDebris` (the budgeted loose pieces), `GSVehicleWreck` (a crash: tumble, parts torn off by every knock, an explosion event, smoke and fire that follow the damage), `GSVehicleExplosion` (the fireball, drawn) |
 | `addons/gs_vehicle/net/` | `GSVehicleNetSync`: what replicates, as strings; never names GameSpice Net |
 | `fixtures/` | scenes and a chassis-by-path for the suite |
 | `examples/vehicle_selftest.tscn` | the suite; real bodies through real physics frames |
@@ -62,6 +62,8 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | How it handles | `GSVehicleTunables`, layered like every `GSConfig` (`handbrake_grip_fraction` for a handbrake slide) |
 | Whether back brakes before it reverses | `GSVehicleCommand.brake_then_reverse()` in the game's key mapping |
 | A kind that behaves differently | `GSVehicleChassis` subclass, named by path (`chassis_script_path`) |
+| Tank, bike, boat or jet handling | `chassis_script_path` and `def.meta.chassis`; a boat's water is `water_height`. [driving](docs/driving.md#tracked-bike-boat-and-jet) |
+| Turrets and fixed guns | `gs_vehicle_mounts.gd` over `def.meta.mounts`; damage is the game's |
 | Where riders sit and where they get out | `GSVehicleSeat` |
 | What happens to a player who gets in | `spawner.ride.on_seated` / `on_unseated` |
 | Whether rider nodes are carried at all | `GSVehicleRide.carry_rider_nodes` |
@@ -76,4 +78,4 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | Where pieces go and how many | a `GSVehicleDebris` on `breakage.debris` (none on a server: parts are only hidden), its `budget` and `collision_mask` |
 | A client showing the server's losses | `breakage.simulate = false`, then `apply_state(damage.to_dict(), velocities)` |
 
-Deliberately not here: prediction, input, pathfinding, a camera, damage beyond parts and wheels (no deformation, no health per panel on the wire), fuel/gearbox/audio, a shipped aircraft chassis, towing, 2D. [driving](docs/driving.md#deliberately-not-here)
+Deliberately not here: prediction, input, pathfinding, a camera, damage beyond parts and wheels (no deformation, no health per panel on the wire), fuel/gearbox/audio, a helicopter chassis, towing, 2D. [driving](docs/driving.md#deliberately-not-here)

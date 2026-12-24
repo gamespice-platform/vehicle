@@ -65,29 +65,6 @@ func _setup() -> GSResult:
 	return GSResult.success(self)
 
 
-func _body_extent(body: RigidBody3D) -> Vector3:
-	for child in body.get_children():
-		var shape := child as CollisionShape3D
-
-		if shape == null or shape.shape == null:
-			continue
-
-		var box := shape.shape as BoxShape3D
-
-		if box != null:
-			return box.size * 0.5
-
-		var sphere := shape.shape as SphereShape3D
-
-		if sphere != null:
-			return Vector3.ONE * sphere.radius
-
-	# A hull nothing could measure. One metre is wrong for almost everything and is
-	# wrong in a way that is visible immediately, which beats a number that happens to
-	# work for the fixture and fails on the first real vehicle.
-	return Vector3.ONE
-
-
 func _drive(command: GSVehicleCommand, delta: float) -> void:
 	var body := vehicle.body()
 

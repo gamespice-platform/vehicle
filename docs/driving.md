@@ -78,6 +78,23 @@ The suite drives a **kinematic toy car** for the driver rather than a `VehicleBo
 
 `GSVehicleSpawner.tick` hands every stock wheeled and hover vehicle to `GSVehicleBatch`, which drives them in one `GSSimVehicles` call; `GSVehicleBreakage` works out what its body felt and its damaged wheels' drag in `GSSimVehicleBreakage`. The GDScript is the spec and the fallback: a chassis, tunables, vehicle or damage script that overrides one of the steps keeps that vehicle on it, and so does calling `chassis.drive()` yourself. `GSVehicleBatch.native_drive = false` and `GSVehicleBreakage.native_feel = false` (before `setup()`) turn it off. The driver, wrecks, debris and what a hit breaks are always script.
 
+## Tracked, bike, boat and jet
+
+Four chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A definition names one in `chassis_script_path`; `def.meta.chassis` sets any of its own numbers by name. Their scene is a `RigidBody3D` with a collision shape, which also places the wheels or hull points. Mass, engine force, brake force, top speed, reverse fraction and suspension travel come from the tunables.
+
+| Chassis | Reads from the command | Its own numbers | Notes |
+| --- | --- | --- | --- |
+| `gs_vehicle_tracked.gd` | throttle, steer, brake | `road_wheels`, `turn_rate_deg`, `grip_along`, `grip_across` | Pivots on the spot. `engine_force` must be over about 0.4 x weight |
+| `gs_vehicle_bike.gd` | throttle, steer, brake, pitch, stunt | `grip`, `wheelie_deg`, `max_lean_deg`, `air_pitch_rate_deg` | Wheelie while `stunt` is held; pitch control in the air |
+| `gs_vehicle_boat.gd` | throttle, steer | `draft`, `side_damping`, `drag_along`, `rudder`, `heave_damping` | `water_height` is `func(x, z) -> float`, NAN where dry; `water_level` without it. Does not move on land |
+| `gs_vehicle_jet.gd` | throttle, pitch, roll, yaw, boost, brake | `stall_speed`, `stall_angle_deg`, `corner_speed`, `boost_multiple`, `pitch_rate_deg`, `roll_rate_deg`, `yaw_rate_deg`, `nose_wheel_deg`, `zero_lift_drag`, `lever_rate` | The throttle moves a lever that stays put. `engine_force` is dry thrust |
+
+`command.pitch`, `roll` and `yaw` are -1..1; `boost` and `stunt` are booleans. A hard landing or collision emits `impacted`, and the spawner takes it off the vehicle's health.
+
+**Turrets** are `gs_vehicle_mounts.gd`, one per instance, read from `def.meta.mounts`: `set_aim`, `step`, `muzzle_transform`, `try_fire`, `ammo`, `reload`, and `specs` / `pull` / `apply` for replication. The game owns damage.
+
+**A heavy four-wheeler** uses the wheeled chassis unchanged. Starting tunables for a 3 t utility truck (not yet judged in a game): `mass` 3000, `engine_force` 14000, `brake_force` 24000, `handbrake_force` 20000, `top_speed` 31, `steering_speed_falloff` 0.3, `suspension_travel` 0.35, `suspension_stiffness` 40, `damping_compression` 0.6, `damping_relaxation` 0.8, `friction_slip` 2.8, `centre_of_mass_drop` 0.7.
+
 ## Parts that come off
 
 `GSVehicleDamage` is the model and has no nodes: parts (an id, a kind, a centre in the body's frame, a reach, a strength, a mass, the drawn node's path) and wheels (a tyre strength that bursts it, a hub strength that takes it off). A hit is a change of speed in m/s at a point, falling off linearly with distance over each part's reach, and anything under `min_share` of a part's strength is ignored, so a long scrape wears nothing while one hard swipe takes a mirror. A hit as a force or an impulse would need a strength table per vehicle mass; a change of speed does not.
@@ -94,6 +111,6 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 - **No camera.** A vehicle camera is a game's, and `on_seated` is where it moves.
 - **No damage model beyond a single health number.** Deformation, per-panel damage and wheels that come off are a game's; GameSpice Combat is where a weapon lives.
 - **No fuel, no gearbox, no engine audio.** Each is a game's, and each would be a number in `meta` rather than a fork.
-- **No shipped aircraft chassis.** Lift is not suspension and there is no ground to raycast at; an aircraft is a `GSVehicleChassis` subclass by path, as mg-smash-copter's is.
+- **No helicopter chassis.** A rotor craft is a `GSVehicleChassis` subclass by path, as mg-smash-copter's is.
 - **No towing, no trailers, no vehicles carrying vehicles.** A joint between two rigid bodies is a physics problem the seats layer has nothing to say about.
 - **No 2D.** Everything here is `Vector3`.

@@ -23,5 +23,7 @@ extends RefCounted
 # 4: GSVehicleDebris.native_carve: carve() sorts its triangles in GameSpice Sim's GSSimMeshCut when that is loaded.
 # 5: GSVehicleBatch (its native_drive): the spawner drives stock vehicles in one GSSimVehicles call when GameSpice Sim is
 #    loaded; GSVehicleBreakage.native_feel; GSVehicleChassis.native_rig(). Overrides stay in script.
-const LEVEL := 5
+# 6: tracked, bike, boat and jet chassis (their arithmetic in GSSimVehicleCraft when GameSpice Sim is loaded),
+#    GSVehicleCommand.pitch/roll/yaw/boost/stunt with to_array()/from_array(), turrets in gs_vehicle_mounts.gd.
+const LEVEL := 6
 const OLDEST := 1
