@@ -18,6 +18,14 @@ var rudder: float = 0.6
 var heave_damping: float = 0.5
 
 
+func _kind() -> int:
+	return 2
+
+
+func _stock_script() -> Script:
+	return load("res://addons/gs_vehicle/runtime/gs_vehicle_boat.gd")
+
+
 func _layout() -> void:
 	_mounts.clear()
 	_sides.clear()
@@ -52,10 +60,14 @@ func _flat(_x: float, _z: float) -> float:
 	return water_level
 
 
-func _params(command: GSVehicleCommand, delta: float) -> PackedFloat64Array:
-	_advance_steering(command.steer, delta)
+func _water() -> Variant:
+	return water_height if water_height.is_valid() else water_level
+
+
+func _params(command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
 	return PackedFloat64Array([
 		engine_force_for(command.throttle), draft, side_damping, drag_along, steering, rudder, heave_damping, _extent.z,
+		_state[0],
 	])
 
 

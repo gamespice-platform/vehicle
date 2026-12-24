@@ -23,9 +23,25 @@ func _init() -> void:
 	crash_speed = 9.0
 
 
+## Nobody aboard: the lever comes back to idle instead of staying where the pilot left it.
+func drive(command: GSVehicleCommand, delta: float) -> void:
+	if command == null:
+		command = GSVehicleCommand.new()
+		command.throttle = -1.0
+	super.drive(command, delta)
+
+
 ## The throttle lever, 0..1.
 func lever() -> float:
 	return _state[0]
+
+
+func _kind() -> int:
+	return 3
+
+
+func _stock_script() -> Script:
+	return load("res://addons/gs_vehicle/runtime/gs_vehicle_jet.gd")
 
 
 func _layout() -> void:
@@ -40,7 +56,7 @@ func _ray_length() -> float:
 
 func wing_area() -> float:
 	var cl := 0.15 + 4.5 * deg_to_rad(stall_angle_deg)
-	return tunables.mass * 9.8 / (0.6125 * stall_speed * stall_speed * cl)
+	return tunables.mass * _gravity / (0.6125 * stall_speed * stall_speed * cl)
 
 
 func _params(_command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:

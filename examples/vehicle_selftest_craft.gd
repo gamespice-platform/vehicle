@@ -39,6 +39,8 @@ func test_craft() -> void:
 	await _test_bike()
 	await _test_boat()
 	await _test_jet()
+	await _test_slope()
+	await _test_step()
 	_test_mounts()
 	_spawner.queue_free()
 	ground.queue_free()
@@ -50,7 +52,7 @@ func _test_command() -> void:
 	var command := GSVehicleCommand.make(0.5, -0.25, 0.0)
 	command.pitch = 3.0
 	command.roll = -0.5
-	command.yaw = NAN
+	command.yaw = INF
 	command.boost = true
 	command.stunt = true
 	command.sanitise()
@@ -95,7 +97,7 @@ func _test_parity() -> void:
 	var params := {
 		&"tracked": [1.5, 18.0, 0.4, 12000.0, 9000.0, 0.7, 1.0, 0.15, 1.0, 0.55, 0.5],
 		&"bike": [1800.0, 2500.0, 0.3, 1.6, 0.8, 0.15, 1.15, 0.55, 0.8, 2.0, 0.8],
-		&"boat": [5000.0, 0.4, 2.5, 0.002, 0.3, 0.6, 0.5, 2.0],
+		&"boat": [5000.0, 0.4, 2.5, 0.002, 0.3, 0.6, 0.5, 2.0, -0.1],
 		&"jet": [0.6, 9000.0, 1.6, 2.0, 1.0, 3.1, 0.35, 120.0, 0.3, 1.0, 0.15, 3000.0, 0.5, 0.025, 0.6],
 	}
 	for kind: StringName in params:
@@ -156,7 +158,12 @@ func _test_tracked() -> void:
 	var moved := Vector2(body.global_position.x - at.x, body.global_position.z - at.z).length()
 	t._check(turned < -25.0 and moved < 1.5, "pivots right on the spot", "%.1f degrees, %.2f m" % [turned, moved])
 	await _drive(tank, GSVehicleCommand.make(1.0, 0.0, 0.0), 120)
-	t._check(tank.forward_speed() > 5.0, "and drives on", "%.1f m/s" % tank.forward_speed())
+	var speed := tank.forward_speed()
+	t._check(speed > 5.0, "and drives on", "%.1f m/s" % speed)
+	heading = -body.global_transform.basis.z
+	await _drive(tank, GSVehicleCommand.make(0.5, 1.0, 0.5), 30)
+	turned = rad_to_deg(heading.signed_angle_to(-body.global_transform.basis.z, Vector3.UP))
+	t._check(turned < -4.0 and tank.forward_speed() < speed, "steers while it brakes", "%.1f degrees, %.1f m/s" % [turned, tank.forward_speed()])
 	_spawner.remove(tank.instance_id)
 	t._done()
 
@@ -180,6 +187,15 @@ func _test_bike() -> void:
 	await _drive(bike, GSVehicleCommand.make(0.3, 0.0, 0.0), 90)
 	nose = rad_to_deg(asin(-body.global_transform.basis.z.y))
 	t._check(absf(nose) < 8.0, "and puts it down after", "%.1f degrees" % nose)
+	body.global_transform.basis = Basis(Vector3.BACK, deg_to_rad(80.0))
+	body.linear_velocity = Vector3.ZERO
+	body.angular_velocity = Vector3.ZERO
+	await _drive(bike, GSVehicleCommand.make(0.0, 0.0, 0.0), 180)
+	t._check(body.global_transform.basis.y.y > 0.95, "one on its side gets up", "up %.2f" % body.global_transform.basis.y.y)
+	command.throttle = 0.0
+	await _drive(bike, command, 60)
+	nose = rad_to_deg(asin(-body.global_transform.basis.z.y))
+	t._check(absf(nose) < 8.0, "and does not wheelie standing still", "%.1f degrees" % nose)
 	_spawner.remove(bike.instance_id)
 	t._done()
 
@@ -193,6 +209,10 @@ func _test_boat() -> void:
 	t._check(y > -0.45 and y < 0.25, "floats at its draft", "%.2f m" % y)
 	await _drive(boat, GSVehicleCommand.make(1.0, 0.0, 0.0), 120)
 	t._check(boat.forward_speed() > 4.0, "and its screw pushes it", "%.1f m/s" % boat.forward_speed())
+	boat.body().global_transform.basis = Basis(Vector3.BACK, deg_to_rad(170.0))
+	await _drive(boat, GSVehicleCommand.make(0.0, 0.0, 0.0), 300)
+	var up := boat.body().global_transform.basis.y.y
+	t._check(up > 0.9, "a capsized one rights itself", "up %.2f" % up)
 	_spawner.remove(boat.instance_id)
 
 	var beached := _make("boat", Vector3(4010, 0.5, 0), tuning)
@@ -234,7 +254,76 @@ func _test_jet() -> void:
 	body.linear_velocity = Vector3(0, -30, -30)
 	await _drive(jet, GSVehicleCommand.make(0.0, 0.0, 0.0), 40)
 	t._check(not hurt.is_empty() and hurt[0] > 50.0, "and a crash costs health", str(hurt))
+	jet.chassis.call(&"drive", null, TICK)
+	var lever: float = jet.chassis.call(&"lever")
+	for i in 30:
+		jet.chassis.call(&"drive", null, TICK)
+	t._check(float(jet.chassis.call(&"lever")) < maxf(lever, 0.001), "an empty jet's lever comes back to idle", "%.2f" % lever)
 	_spawner.remove(jet.instance_id)
+
+	var wreck := _make("jet", Vector3(4030, 0.6, 100), {"mass": 400.0}, {})
+	await _drive(wreck, GSVehicleCommand.make(0.0, 0.0, 0.0), 30)
+	var gone: Array[bool] = []
+	wreck.chassis.connect(&"impacted", func(_change: float, _amount: float) -> void:
+		gone.append(true)
+		_spawner.remove(wreck.instance_id))
+	wreck.body().linear_velocity = Vector3(0, 0, -40)
+	wreck.chassis.call(&"drive", GSVehicleCommand.make(0.0, 0.0, 0.0), TICK)
+	t._check(gone.size() == 1, "a crash may remove the vehicle in the middle of its tick")
+	await t.get_tree().physics_frame
+	t._done()
+
+
+func _test_slope() -> void:
+	t._section("parked on a slope")
+	var hill: StaticBody3D = t._wall(Vector3(6000, 0, 0), Vector3(60, 1, 60))
+	hill.rotation.x = deg_to_rad(12.0)
+	await t.get_tree().physics_frame
+	for kind: String in ["tracked", "bike"]:
+		var parked := _make(kind, Vector3(6000, 1.2, 0), {"mass": 400.0, "brake_force": 3000.0, "suspension_travel": 0.3})
+		parked.body().global_transform.basis = hill.global_transform.basis
+		var hold := GSVehicleCommand.make(0.0, 0.0, 0.0 if kind == "tracked" else 1.0)
+		await _drive(parked, hold, 90)
+		var at := parked.position()
+		await _drive(parked, hold, 180)
+		var crept := parked.position().distance_to(at)
+		t._check(crept < 0.1, "a %s stays where it is" % kind, "%.3f m in 3 s" % crept)
+		_spawner.remove(parked.instance_id)
+		await t.get_tree().physics_frame
+	hill.queue_free()
+	t._done()
+
+
+func _test_step() -> void:
+	t._section("the native tick against the script's")
+	var tuning := {"mass": 400.0, "engine_force": 3000.0, "brake_force": 3000.0, "top_speed": 15.0, "suspension_travel": 0.3}
+	for kind: String in ["tracked", "bike", "boat", "jet"]:
+		var ends: Array[Transform3D] = []
+		var stepped := false
+		for native: bool in [true, false]:
+			Craft.native_solve = native
+			var numbers := {"water_level": 0.0} if kind == "boat" else {}
+			var vehicle := _make(kind, Vector3(5000 if kind == "boat" else 3985, 0.6, 60), tuning, numbers)
+			stepped = stepped or vehicle.chassis.get("_stepper") != null
+			await _drive(vehicle, GSVehicleCommand.make(0.8, 0.3, 0.0), 90)
+			ends.append(vehicle.body().global_transform)
+			_spawner.remove(vehicle.instance_id)
+			await t.get_tree().physics_frame
+		Craft.native_solve = true
+		var apart := ends[0].origin.distance_to(ends[1].origin)
+		t._check(apart < 0.001, "a %s ends in the same place" % kind, "%.6f m apart after 90 ticks, native %s" % [apart, stepped])
+		t._check(stepped or not ClassDB.class_exists(Craft.NATIVE_CLASS), "and its tick ran in Rust when that is loaded")
+
+	var def := GSVehicleDef.make(&"craft_override", t.SKIFF)
+	def.kind = GSVehicleDef.Kind.CUSTOM
+	def.chassis_script_path = "res://fixtures/craft_override.gd"
+	def.seats = [GSVehicleSeat.make(&"driver", true)]
+	def.tunables = GSVehicleTunables.new()
+	_spawner.catalogue.add(def)
+	var own := _spawner.spawn(def.id, Vector3(3985, 0.6, 60))
+	await _drive(own, GSVehicleCommand.make(1.0, 0.0, 0.0), 10)
+	t._check(int(own.chassis.get("solved")) == 10 and own.chassis.get("_stepper") == null, "a game's own solve runs with GameSpice Sim on")
+	_spawner.remove(own.instance_id)
 	t._done()
 
 

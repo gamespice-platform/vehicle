@@ -104,19 +104,19 @@ func sanitise() -> GSVehicleCommand:
 	# NaN survives a clamp — `clampf(NAN, -1, 1)` is NAN — and one NaN reaching a
 	# physics body puts its transform beyond recovery for the rest of the round, with
 	# the vehicle vanishing rather than erroring. It costs three compares to refuse.
-	if is_nan(throttle):
+	if not is_finite(throttle):
 		throttle = 0.0
-	if is_nan(steer):
+	if not is_finite(steer):
 		steer = 0.0
-	if is_nan(brake):
+	if not is_finite(brake):
 		brake = 0.0
 
-	aim_yaw = 0.0 if is_nan(aim_yaw) else fposmod(aim_yaw, TAU)
-	aim_pitch = 0.0 if is_nan(aim_pitch) else clampf(aim_pitch, -PI * 0.5, PI * 0.5)
+	aim_yaw = 0.0 if not is_finite(aim_yaw) else fposmod(aim_yaw, TAU)
+	aim_pitch = 0.0 if not is_finite(aim_pitch) else clampf(aim_pitch, -PI * 0.5, PI * 0.5)
 
-	pitch = 0.0 if is_nan(pitch) else clampf(pitch, -1.0, 1.0)
-	roll = 0.0 if is_nan(roll) else clampf(roll, -1.0, 1.0)
-	yaw = 0.0 if is_nan(yaw) else clampf(yaw, -1.0, 1.0)
+	pitch = 0.0 if not is_finite(pitch) else clampf(pitch, -1.0, 1.0)
+	roll = 0.0 if not is_finite(roll) else clampf(roll, -1.0, 1.0)
+	yaw = 0.0 if not is_finite(yaw) else clampf(yaw, -1.0, 1.0)
 
 	return self
 
@@ -143,7 +143,7 @@ static func from_array(data: PackedFloat32Array) -> GSVehicleCommand:
 	cmd.pitch = data[5]
 	cmd.roll = data[6]
 	cmd.yaw = data[7]
-	var flags := 0 if is_nan(data[8]) else int(data[8])
+	var flags := 0 if not is_finite(data[8]) else int(data[8])
 	cmd.handbrake = flags & 1 != 0
 	cmd.boost = flags & 2 != 0
 	cmd.stunt = flags & 4 != 0

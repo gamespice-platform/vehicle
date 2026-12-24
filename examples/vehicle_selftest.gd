@@ -18,13 +18,13 @@ const NativeTests := preload("vehicle_selftest_native.gd")
 const CraftTests := preload("vehicle_selftest_craft.gd")
 const PadTests := preload("vehicle_selftest_pads.gd")
 
-const CHECKS := 293
+const CHECKS := 310
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
 ## bailed out early after a failed guard is counted as not finished on purpose. The CHECKS
 ## total is the other half — see docs/testing.md.
-const SECTIONS := 43
+const SECTIONS := 45
 
 
 func _ready() -> void:

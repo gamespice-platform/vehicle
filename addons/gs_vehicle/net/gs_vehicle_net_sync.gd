@@ -36,9 +36,9 @@ const YAW_BITS := 10
 ## degree of error on any axis.
 const QUAT_BITS := 10
 
-## Speed as km/h, for a client's speedometer and its engine sound. Nine bits reaches
-## 511, which is faster than anything with wheels on it.
-const SPEED_BITS := 9
+## Speed as km/h, for a client's speedometer and its engine sound. Twelve bits
+## reaches 4095: a jet passes nine bits' 511 before it is off the runway.
+const SPEED_BITS := 12
 
 const HEALTH_BITS := 7
 

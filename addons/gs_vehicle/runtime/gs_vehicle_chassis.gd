@@ -79,6 +79,12 @@ func apply_body() -> void:
 ## Half the size of the body's collision shape, which mounts and hull points come from.
 # hot-script: runs once, at setup.
 func _body_extent(body: RigidBody3D) -> Vector3:
+	return _body_box(body).size * 0.5
+
+
+## The box round the body's first measurable collision shape, in the body's own space.
+# hot-script: runs once, at setup.
+func _body_box(body: RigidBody3D) -> AABB:
 	for child in body.get_children():
 		var shape := child as CollisionShape3D
 
@@ -88,17 +94,40 @@ func _body_extent(body: RigidBody3D) -> Vector3:
 		var box := shape.shape as BoxShape3D
 
 		if box != null:
-			return box.size * 0.5
+			return AABB(shape.position - box.size * 0.5, box.size)
 
 		var sphere := shape.shape as SphereShape3D
 
 		if sphere != null:
-			return Vector3.ONE * sphere.radius
+			return AABB(shape.position - Vector3.ONE * sphere.radius, Vector3.ONE * sphere.radius * 2.0)
+
+		var points := PackedVector3Array()
+		var convex := shape.shape as ConvexPolygonShape3D
+		var capsule := shape.shape as CapsuleShape3D
+		var cylinder := shape.shape as CylinderShape3D
+
+		if convex != null:
+			points = convex.points
+		elif capsule != null:
+			var half := Vector3(capsule.radius, capsule.height * 0.5, capsule.radius)
+			points = PackedVector3Array([-half, half])  # perf-lint: allow alloc runs once, at setup
+		elif cylinder != null:
+			var half := Vector3(cylinder.radius, cylinder.height * 0.5, cylinder.radius)
+			points = PackedVector3Array([-half, half])  # perf-lint: allow alloc runs once, at setup
+
+		if points.is_empty():
+			continue
+
+		# A capsule or a cylinder is usually laid along the vehicle, so its turn counts.
+		var turned := AABB(shape.transform * points[0], Vector3.ZERO)
+		for point in points:
+			turned = turned.expand(shape.transform * point)
+		return turned
 
 	# A hull nothing could measure. One metre is wrong for almost everything and is
 	# wrong in a way that is visible immediately, which beats a number that happens to
 	# work for the fixture and fails on the first real vehicle.
-	return Vector3.ONE
+	return AABB(-Vector3.ONE, Vector3.ONE * 2.0)
 
 
 ## One simulated tick of driving.

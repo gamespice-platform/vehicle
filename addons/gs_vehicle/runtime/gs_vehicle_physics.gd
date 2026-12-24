@@ -70,14 +70,15 @@ static func _load(input: PackedFloat64Array, at: int, point_v: Vector3, normal: 
 
 
 ## Along and across a tyre's heading: a push, a servo toward [param target] and a brake, inside the friction ellipse.
+## The brake and the sideways grip also carry the wheel's share of the weight down a slope, or a parked one creeps.
 static func _tyre(point_v: Vector3, normal: Vector3, heading: Vector3, load_n: float, mu_long: float, mu_lat: float,
-		target: float, servo: float, push: float, brake: float, share: float, dt: float) -> Array[Vector3]:
+		target: float, servo: float, push: float, brake: float, share: float, dt: float, g: float) -> Array[Vector3]:
 	var along := (heading - normal * float(heading.dot(normal))).normalized()
 	var across := along.cross(normal)
 	var u := float(point_v.dot(along))
 	var v := float(point_v.dot(across))
-	var fx := push + clampf((target - u) * share / dt * 0.25, -servo, servo) + clampf(-u * share / dt * 0.5, -brake, brake)
-	var fy := -v * share / dt * 0.5
+	var fx := push + clampf((target - u) * share / dt * 0.25, -servo, servo) + clampf(-u * share / dt * 0.5 + share * g * float(along.y), -brake, brake)
+	var fy := -v * share / dt * 0.5 + share * g * float(across.y)
 	var ex := fx / maxf(mu_long * load_n, 0.001)
 	var ey := fy / maxf(mu_lat * load_n, 0.001)
 	var over := sqrt(ex * ex + ey * ey)
@@ -100,13 +101,15 @@ static func tracked(input: PackedFloat64Array) -> PackedFloat64Array:
 	var com := _vec(input, COM)
 	var mass := input[MASS]
 	var dt := input[DT]
+	var g := input[GRAVITY]
 	var n := (input.size() - ROWS) / ROW
 	var share := mass / float(maxi(n, 1))
-	var k := mass * input[GRAVITY] / (float(maxi(n, 1)) * maxf(input[p + 7], 0.01))
+	var k := mass * g / (float(maxi(n, 1)) * maxf(input[p + 7], 0.01))
 	var c := 1.2 * sqrt(k * share)
 	var throttle := input[THROTTLE]
 	var steer := input[STEER]
-	var engaged := absf(throttle) > 0.01 or absf(steer) > 0.01
+	var locked := input[HANDBRAKE] != 0.0
+	var engaged := not locked and (absf(throttle) > 0.01 or absf(steer) > 0.01)
 	var wanted := -steer * input[p + 5]
 	var half := input[p]
 	var top := input[p + 1]
@@ -115,7 +118,17 @@ static func tracked(input: PackedFloat64Array) -> PackedFloat64Array:
 		trim = clampf(input[p + 10] + (wanted - float(w.dot(up))) * half * 2.0 * dt, -top * 0.5, top * 0.5)
 	out[0] = trim
 	var base := throttle * top if throttle >= 0.0 else throttle * top * input[p + 2]
+	var stop := 1.0 if locked else input[BRAKE]
+	# The foot brake slows both tracks and leaves the difference between them, so it still steers.
+	base *= 1.0 - stop
 	var turn := -(wanted * half + trim)
+	var along := float(v.dot(forward))
+	var still := absf(along) < 1.0
+	if engaged and absf(steer) > 0.01:
+		# Speeding up or slowing may use only part of what the tracks can push, or both slip alike and nothing turns.
+		var push := minf(input[p + 3] + input[p + 4] * stop, input[p + 8] * mass * g)
+		var reach := push * dt * 4.0 / mass * (1.0 - 0.5 * absf(steer))
+		base = clampf(base, along - reach, along + reach)
 	var left := 0
 	var right := 0
 	for i in n:
@@ -125,7 +138,6 @@ static func tracked(input: PackedFloat64Array) -> PackedFloat64Array:
 				left += 1
 			else:
 				right += 1
-	var stop := maxf(input[BRAKE], 1.0 if input[HANDBRAKE] != 0.0 else 0.0)
 	for i in n:
 		var at := ROWS + i * ROW
 		if input[at + 3] == 0.0:
@@ -138,13 +150,16 @@ static func tracked(input: PackedFloat64Array) -> PackedFloat64Array:
 		var target := base + turn if side < 0.0 else base - turn
 		var servo := 0.0
 		var brake := 0.0
-		if stop > 0.0:
-			brake = input[p + 4] * stop / float(maxi(left + right, 1))
-		elif engaged:
+		if engaged:
 			servo = input[p + 3] * 0.5 / float(maxi(left if side < 0.0 else right, 1))
+			servo += input[p + 4] * stop / float(maxi(left + right, 1))
+		elif stop > 0.0:
+			brake = input[p + 4] * stop / float(maxi(left + right, 1))
+		elif still:
+			brake = input[p + 4] / float(maxi(left + right, 1))
 		else:
-			brake = 0.15 * mass * input[GRAVITY] / float(maxi(left + right, 1))
-		var tyre := _tyre(point_v, normal, forward, load_n, input[p + 8], input[p + 9], target, servo, 0.0, brake, share, dt)
+			brake = 0.15 * mass * g / float(maxi(left + right, 1))
+		var tyre := _tyre(point_v, normal, forward, load_n, input[p + 8], input[p + 9], target, servo, 0.0, brake, share, dt, g)
 		_force(out, normal * load_n + tyre[0] + tyre[1], point - origin)
 	return out
 
@@ -172,6 +187,7 @@ static func bike(input: PackedFloat64Array) -> PackedFloat64Array:
 	var stop := maxf(input[BRAKE], 1.0 if input[HANDBRAKE] != 0.0 else 0.0)
 	var grounded := false
 	var rear := false
+	var ground := WORLD_UP
 	var tipping := 0.0
 	for i in n:
 		var at := ROWS + i * ROW
@@ -179,51 +195,59 @@ static func bike(input: PackedFloat64Array) -> PackedFloat64Array:
 			continue
 		grounded = true
 		var front := input[at + 8] > 0.0
-		rear = rear or not front
 		var point := _vec(input, at) - up * input[at + 4]
 		var normal := _vec(input, at + 5)
+		if not front:
+			rear = true
+			ground = normal
 		var point_v := v + w.cross(point - com)
 		var load_n := _load(input, at, point_v, normal, input[p + 4], k, c)
 		var heading := forward * cos(steering) + rightward * sin(steering) if front else forward
 		var tyre := _tyre(point_v, normal, heading, load_n, input[p + 6], input[p + 6], 0.0, 0.0,
-			0.0 if front else input[p], input[p + 1] * stop / float(maxi(n, 1)), share, dt)
+			0.0 if front else input[p], input[p + 1] * stop / float(maxi(n, 1)), share, dt, g)
 		var arm := point - origin
 		var push := normal * load_n + tyre[0]
 		_force(out, push, arm)
 		# Cornering force at the centre of mass' height, so only the lean below rolls the machine.
 		_force(out, tyre[1], arm - up * float((point - com).dot(up)))
 		tipping += float((point - com).cross(push).dot(forward))
-	if up.y <= 0.25:
-		return out
 	var inertia := _vec(input, INERTIA)
+	var u := float(v.dot(forward))
 	var roll := atan2(-rightward.y, up.y)
 	var torque := Vector3.ZERO
 	if grounded:
-		var u := float(v.dot(forward))
 		var yaw_rate := u * tan(steering) / maxf(input[p + 3], 0.1)
 		var target := clampf(atan2(u * yaw_rate, g), -input[p + 8], input[p + 8])
 		var lean := float(inertia.z) * (40.0 * (target - roll) - 12.0 * float(w.dot(forward))) - tipping
 		torque += forward * lean
 	else:
-		var level := float(inertia.z) * (-10.0 * roll - 5.0 * float(w.dot(forward)))
-		torque += forward * level
+		var rolling := float(w.dot(forward))
+		var level := -5.0 * rolling
+		if float(v.length()) < 3.0:
+			# Lying on its side: strong enough to lift it back onto its wheels.
+			level = -40.0 * roll - 12.0 * rolling
+		elif up.y > 0.25:
+			level = -10.0 * roll - 5.0 * rolling
+		torque += forward * (float(inertia.z) * level)
 		var air := float(inertia.x) * 4.0 * (input[PITCH] * input[p + 9] - float(w.dot(rightward)))
 		torque += rightward * air
 	if input[STUNT] != 0.0 and rear:
-		var nose := asin(clampf(forward.y, -1.0, 1.0))
+		var nose := asin(clampf(float(forward.dot(ground)), -1.0, 1.0))
 		var lift := float(inertia.x) * (30.0 * (input[p + 7] - nose) - 10.0 * float(w.dot(rightward))) + mass * g * input[p + 10] * cos(nose)
-		torque += rightward * lift
+		torque += rightward * (lift * clampf(absf(u) / 3.0, 0.0, 1.0))
 	_torque(out, torque)
 	return out
 
 
 ## Params: engine force now, draft, sideways damping (1/s), drag along (1/m), steering (rad), rudder (1/s), heave
-## damping, stern distance. Rows: a hull point, whether it is over water, the water's height; side 1 at the stern.
+## damping, stern distance, vertical speed one step ago (state). Rows: a hull point, whether it is over water, the water's height; side 1 at the stern.
 static func boat(input: PackedFloat64Array) -> PackedFloat64Array:
 	var out := _out()
 	var p := PARAMS
+	var up := _vec(input, UP)
 	var back := _vec(input, BACK)
 	var v := _vec(input, LINEAR)
+	out[0] = v.y
 	var w := _vec(input, ANGULAR)
 	var origin := _vec(input, ORIGIN)
 	var com := _vec(input, COM)
@@ -264,8 +288,9 @@ static func boat(input: PackedFloat64Array) -> PackedFloat64Array:
 		_force(out, drag, arm - WORLD_UP * float((point - com).dot(WORLD_UP)))
 	var inertia := _vec(input, INERTIA)
 	if wet == 0:
-		# Aground: the hull sits where it is, whatever the throttle says.
-		if absf(v.y) < 0.5:
+		# Aground (something holds it up, or it would be falling freely): the hull sits where it is, whatever the
+		# throttle says.
+		if v.y - input[p + 8] > -0.5 * g * dt:
 			var hold := (v - WORLD_UP * v.y) * (-mass / dt * 0.2)
 			var most := 0.8 * mass * g
 			if float(hold.length()) > most:
@@ -284,6 +309,10 @@ static func boat(input: PackedFloat64Array) -> PackedFloat64Array:
 		_force(out, f * thrust + s * side, arm)
 	var spin := WORLD_UP * w.y
 	var torque := spin * (-float(inertia.y) * 1.5 * wetted) + (w - spin) * (-float(inertia.x) * wetted)
+	if up.y < 0.5:
+		# The hull points alone float it just as well upside down.
+		var roll := atan2(-float(_vec(input, RIGHT).y), up.y)
+		torque += -back * (float(inertia.z) * -8.0 * roll)
 	_torque(out, torque)
 	return out
 
@@ -338,7 +367,7 @@ static func jet(input: PackedFloat64Array) -> PackedFloat64Array:
 	return out
 
 
-## The jet's three wheels; true when one of them is on the ground.
+## The jet's three wheels; true when two are down. On one it still flies: its controls and damping stay.
 static func _jet_wheels(input: PackedFloat64Array, out: PackedFloat64Array, lever: float, stop: float) -> bool:
 	var p := PARAMS
 	var rightward := _vec(input, RIGHT)
@@ -357,23 +386,23 @@ static func _jet_wheels(input: PackedFloat64Array, out: PackedFloat64Array, leve
 	var c := 1.6 * sqrt(k * share)
 	var speed := float(v.length())
 	var nose := clampf(input[YAW] + input[STEER], -1.0, 1.0) * input[p + 12] * (1.0 - 0.8 * minf(speed / 50.0, 1.0))
-	var grounded := false
+	var down := 0
 	for i in n:
 		var at := ROWS + i * ROW
 		if input[at + 3] == 0.0:
 			continue
-		grounded = true
+		down += 1
 		var point := _vec(input, at) - up * input[at + 4]
 		var normal := _vec(input, at + 5)
 		var point_v := v + w.cross(point - com)
 		var load_n := _load(input, at, point_v, normal, input[p + 9], k, c)
 		var heading := forward * cos(nose) + rightward * sin(nose) if input[at + 8] > 0.0 else forward
 		var brake := (input[p + 11] * stop + 0.02 * mass * g) / float(maxi(n, 1))
-		var tyre := _tyre(point_v, normal, heading, load_n, 0.8, 0.8, 0.0, 0.0, 0.0, brake, share, dt)
+		var tyre := _tyre(point_v, normal, heading, load_n, 0.8, 0.8, 0.0, 0.0, 0.0, brake, share, dt, g)
 		var arm := point - origin
 		_force(out, normal * load_n + tyre[0], arm)
 		_force(out, tyre[1], arm - up * float((point - com).dot(up)))
-	return grounded
+	return down >= 2
 
 
 ## The controls, the stall and the fin, as a torque.
@@ -394,7 +423,7 @@ static func _jet_torque(input: PackedFloat64Array, out: PackedFloat64Array, alph
 	if stalled:
 		authority *= 0.4
 	var pull := input[PITCH]
-	if pull > 0.0 and alpha > stall * 0.9:
+	if (pull > 0.0 and alpha > stall * 0.9) or (pull < 0.0 and alpha < -stall * 0.9):
 		pull = 0.0
 	var wanted := rightward * (pull * input[p + 4] * authority)
 	wanted += forward * (input[ROLL] * input[p + 5] * authority)

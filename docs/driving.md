@@ -84,12 +84,14 @@ Four chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A defi
 
 | Chassis | Reads from the command | Its own numbers | Notes |
 | --- | --- | --- | --- |
-| `gs_vehicle_tracked.gd` | throttle, steer, brake | `road_wheels`, `turn_rate_deg`, `grip_along`, `grip_across` | Pivots on the spot. `engine_force` must be over about 0.4 x weight |
-| `gs_vehicle_bike.gd` | throttle, steer, brake, pitch, stunt | `grip`, `wheelie_deg`, `max_lean_deg`, `air_pitch_rate_deg` | Wheelie while `stunt` is held; pitch control in the air |
+| `gs_vehicle_tracked.gd` | throttle, steer, brake | `road_wheels`, `turn_rate_deg`, `grip_along`, `grip_across` | Pivots on the spot; steers under the foot brake, not under the handbrake. `engine_force` must be over about 0.4 x weight |
+| `gs_vehicle_bike.gd` | throttle, steer, brake, pitch, stunt | `grip`, `wheelie_deg`, `max_lean_deg`, `air_pitch_rate_deg` | Wheelie while `stunt` is held and the bike moves; pitch control in the air; gets up by itself |
 | `gs_vehicle_boat.gd` | throttle, steer | `draft`, `side_damping`, `drag_along`, `rudder`, `heave_damping` | `water_height` is `func(x, z) -> float`, NAN where dry; `water_level` without it. Does not move on land |
-| `gs_vehicle_jet.gd` | throttle, pitch, roll, yaw, boost, brake | `stall_speed`, `stall_angle_deg`, `corner_speed`, `boost_multiple`, `pitch_rate_deg`, `roll_rate_deg`, `yaw_rate_deg`, `nose_wheel_deg`, `zero_lift_drag`, `lever_rate` | The throttle moves a lever that stays put. `engine_force` is dry thrust |
+| `gs_vehicle_jet.gd` | throttle, pitch, roll, yaw, boost, brake | `stall_speed`, `stall_angle_deg`, `corner_speed`, `boost_multiple`, `pitch_rate_deg`, `roll_rate_deg`, `yaw_rate_deg`, `nose_wheel_deg`, `zero_lift_drag`, `lever_rate` | The throttle moves a lever that stays put, and falls to idle with nobody in the seat. `engine_force` is dry thrust |
 
-`command.pitch`, `roll` and `yaw` are -1..1; `boost` and `stunt` are booleans. A hard landing or collision emits `impacted`, and the spawner takes it off the vehicle's health.
+`command.pitch`, `roll` and `yaw` are -1..1; `boost` and `stunt` are booleans. A hard landing or collision emits `impacted`, and the spawner takes it off the vehicle's health; a teleport does not count.
+
+**One native call a tick.** With GameSpice Sim level 85 or later a stock craft's rays, solve and forces are one `GSSimVehicleCraft.step`, in `gs-sim-vehicle/src/craft.rs`: a line for line twin of `gs_vehicle_physics.gd`, so a change to one is a change to both. A subclass that overrides `_drive`, `_rows`, `_cast`, `_solve` or `_flat` keeps the script path; overriding `_params` keeps the native one, which is given its numbers.
 
 **Turrets** are `gs_vehicle_mounts.gd`, one per instance, read from `def.meta.mounts`: `set_aim`, `step`, `muzzle_transform`, `try_fire`, `ammo`, `reload`, and `specs` / `pull` / `apply` for replication. The game owns damage.
 

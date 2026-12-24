@@ -27,5 +27,7 @@ extends RefCounted
 #    GSVehicleCommand.pitch/roll/yaw/boost/stunt with to_array()/from_array(), turrets in gs_vehicle_mounts.gd.
 # 7: core/gs_vehicle_providers.gd (catalogues from addons/*/vehicle_provider.gd); runtime/gs_vehicle_pads.gd (spawn pads);
 #    GSVehicleRide.entry_check.
-const LEVEL := 7
+# 8: a stock craft's whole tick is one GSSimVehicleCraft.step (GameSpice Sim 85); craft hold on slopes, a tank steers
+#    under braking, a fallen bike and a capsized boat come back up, an empty jet idles; GSVehicleNetSync.SPEED_BITS is 12.
+const LEVEL := 8
 const OLDEST := 1

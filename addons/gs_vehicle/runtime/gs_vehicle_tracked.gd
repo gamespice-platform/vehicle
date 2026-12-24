@@ -11,6 +11,14 @@ var grip_along: float = 1.0
 var grip_across: float = 0.55
 
 
+func _kind() -> int:
+	return 0
+
+
+func _stock_script() -> Script:
+	return load("res://addons/gs_vehicle/runtime/gs_vehicle_tracked.gd")
+
+
 func _layout() -> void:
 	_mounts.clear()
 	_sides.clear()

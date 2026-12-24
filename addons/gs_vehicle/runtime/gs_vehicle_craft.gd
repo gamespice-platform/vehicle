@@ -2,12 +2,16 @@ extends "res://addons/gs_vehicle/runtime/gs_vehicle_chassis.gd"
 
 ## The base of the chassis that push a [RigidBody3D] themselves (tracked, bike, boat, jet). It reads the body, casts
 ## the wheel rays, hands the numbers to [method _solve] and applies what comes back. A subclass of one of those keeps
-## its overrides with GameSpice Sim on: only the arithmetic inside [method _solve] and the ray loop run in Rust.
+## its overrides with GameSpice Sim on: a stock kind is one Rust call a tick ([code]step[/code]), one that overrides
+## any of [constant STEP_HOOKS] runs those in script, and [method _params] and [method _layout] are always script.
 ##
 ## [code]def.meta.chassis[/code] sets any of a chassis' own numbers by name.
 
 const Physics := preload("res://addons/gs_vehicle/runtime/gs_vehicle_physics.gd")
 const NATIVE_CLASS := &"GSSimVehicleCraft"
+
+## The steps [code]GSSimVehicleCraft.step[/code] repeats.
+const STEP_HOOKS: PackedStringArray = ["_drive", "_rows", "_cast", "_solve", "_flat"]
 
 ## Off: every craft is solved in script.
 static var native_solve := true
@@ -28,7 +32,14 @@ var _state := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var _mounts := PackedVector3Array()
 var _sides := PackedFloat64Array()
 var _extent := Vector3.ONE
+## The middle of the collision shape in the body's own space; the wheels and hull points hang from it.
+var _centre := Vector3.ZERO
 var _native: RefCounted = null
+## [member _native] when this chassis' whole tick may run there.
+var _stepper: RefCounted = null
+var _gravity := 9.8
+var _query: PhysicsRayQueryParameters3D = null
+var _last_at := Vector3.ZERO
 var _last_velocity := Vector3.ZERO
 var _moving := false
 
@@ -42,58 +53,93 @@ func _setup() -> GSResult:
 		var numbers: Dictionary = vehicle.def.meta["chassis"]
 		for key in numbers:
 			if key in self and (numbers[key] is float or numbers[key] is int):
-				set(StringName(key), float(numbers[key]))
+				set(StringName(key), int(numbers[key]) if get(key) is int else float(numbers[key]))
 
-	_extent = _body_extent(body)
+	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	var hull := _body_box(body)
+	_extent = hull.size * 0.5
+	_centre = hull.get_center()
+	if body.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_AUTO:
+		# In auto the property reads zero wherever the shape is, and every torque here needs the real one.
+		body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+		body.center_of_mass = _centre
 	var e := _extent
 	body.inertia = Vector3(e.y * e.y + e.z * e.z, e.x * e.x + e.z * e.z, e.x * e.x + e.y * e.y) * (body.mass / 3.0)
 	body.can_sleep = false
 	_layout()
+	for i in _mounts.size():
+		_mounts[i] += _centre
 
 	if ClassDB.class_exists(NATIVE_CLASS):
 		_native = ClassDB.instantiate(NATIVE_CLASS)
+		if (
+			_kind() >= 0
+			and _native.has_method(&"step")
+			and not GSNativeHooks.overridden(self, _stock_script(), STEP_HOOKS, "vehicle craft")
+		):
+			_stepper = _native
 
 	return GSResult.success(self)
 
 
-## Fills [member _mounts] and [member _sides] from [member _extent].
+## The chassis' number in [code]GSSimVehicleCraft.step[/code]; -1 is one Rust does not know, solved in script.
+# hot-script: a constant the chassis names itself by.
+func _kind() -> int:
+	return -1
+
+
+## Fills [member _mounts] and [member _sides] from [member _extent], about the middle of the collision shape.
 func _layout() -> void:
 	pass
 
 
 ## Whether the arithmetic runs in Rust now.
+# hot-script: two comparisons.
 func is_native() -> bool:
 	return native_solve and _native != null
 
 
 ## The chassis' 16 numbers, in [method _solve]'s order.
+# hot-script: a dozen of the chassis' own exports, which a game's subclass may work out its own way.
 func _params(_command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
 	return PackedFloat64Array()
 
 
 ## The rows of wheel rays or hull points.
+# native-twin: GSSimVehicleCraft.step
 func _rows(body: RigidBody3D, at: Transform3D) -> PackedFloat64Array:
 	return _cast(body, at, _ray_length())
 
 
+# hot-script: one export.
 func _ray_length() -> float:
 	return 1.0
 
 
+## A boat's water, a [Callable] or a flat height; null for a chassis on wheels.
+# hot-script: one export.
+func _water() -> Variant:
+	return null
+
+
 ## Forces from the input; see [code]gs_vehicle_physics.gd[/code].
+# native-twin: GSSimVehicleCraft.step
 func _solve(_input: PackedFloat64Array) -> PackedFloat64Array:
 	return PackedFloat64Array()
 
 
+# native-twin: GSSimVehicleCraft.step
 func _cast(body: RigidBody3D, at: Transform3D, length: float) -> PackedFloat64Array:
 	if is_native():
 		return _native.probe(body, _mounts, _sides, length, ground_mask)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 	var out := PackedFloat64Array()
 	out.resize(_mounts.size() * Physics.ROW)
 	var space := body.get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.new()
+	if _query == null:
+		_query = PhysicsRayQueryParameters3D.new()
+		_query.exclude = [body.get_rid()]
+	var query := _query
 	query.collision_mask = ground_mask
-	query.exclude = [body.get_rid()]
 	var down := -at.basis.y
 	for i in _mounts.size():
 		var from := at * _mounts[i]
@@ -123,10 +169,32 @@ func _drive(command: GSVehicleCommand, delta: float) -> void:
 
 	var at := body.global_transform
 	var v := body.linear_velocity
-	var w := body.angular_velocity
-	var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) * body.gravity_scale
-	_feel_crash(v, g, delta)
+	var g := _gravity * body.gravity_scale
+	if native_solve and _stepper != null:
+		_step_native(body, command, g, delta)
+	else:
+		_step_script(body, at, v, command, g, delta)
+	# Last: a crash can destroy the vehicle, and nothing here may touch it after that.
+	_feel_crash(at.origin, v, g, delta)
 
+
+# hot-script: gathers the command for the one call into Rust.
+func _step_native(body: RigidBody3D, command: GSVehicleCommand, g: float, delta: float) -> void:
+	var numbers := PackedFloat64Array([  # perf-lint: allow array_literal the one array a tick hands to Rust
+		command.throttle, command.steer, command.brake, float(command.handbrake),
+		command.pitch, command.roll, command.yaw, float(command.boost), float(command.stunt),
+	])
+	numbers.append_array(_params(command, delta))
+	var state: PackedFloat64Array = _stepper.step(  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		_kind(), body, numbers, _mounts, _sides, _ray_length(), ground_mask, g, delta, _water()
+	)
+	if state.size() == 4:
+		_state = state
+
+
+# native-twin: GSSimVehicleCraft.step
+func _step_script(body: RigidBody3D, at: Transform3D, v: Vector3, command: GSVehicleCommand, g: float, delta: float) -> void:
+	var w := body.angular_velocity
 	var com := at * body.center_of_mass
 	var b := at.basis
 	var i := body.inertia
@@ -153,10 +221,13 @@ func _drive(command: GSVehicleCommand, delta: float) -> void:
 		body.apply_force(Vector3(out[f], out[f + 1], out[f + 2]), Vector3(out[f + 3], out[f + 4], out[f + 5]))
 
 
-func _feel_crash(v: Vector3, g: float, delta: float) -> void:
+func _feel_crash(at: Vector3, v: Vector3, g: float, delta: float) -> void:
+	# Further than it can have driven: it was put there (a respawn, a teleport), which is not a crash.
+	var placed := at.distance_to(_last_at) > (_last_velocity.length() + v.length()) * delta + 1.0
+	_last_at = at
 	var change := (v - _last_velocity + Vector3(0.0, g * delta, 0.0)).length()
 	_last_velocity = v
 	var had := _moving
 	_moving = true
-	if had and crash_speed > 0.0 and change > crash_speed:
+	if had and not placed and crash_speed > 0.0 and change > crash_speed:
 		impacted.emit(change, (change - crash_speed) * crash_damage)
