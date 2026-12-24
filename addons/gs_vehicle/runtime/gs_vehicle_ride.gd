@@ -50,6 +50,10 @@ var on_seated: Callable = Callable()
 ## Called when a rider is put down: `func(rider_id, vehicle, seat, at) -> void`.
 var on_unseated: Callable = Callable()
 
+## Asked before anyone is seated: (rider_id, vehicle) -> String, why they may not get in, or
+## "" to let them. A spawn pad's team restriction is one ([code]gs_vehicle_pads.gd[/code]).
+var entry_check: Callable = Callable()
+
 ## Physics mask the exit sweep tests against.
 var exit_mask: int = 1
 
@@ -100,6 +104,12 @@ func enter(
 		return _refuse(
 			rider_id, vehicle.def.id, "You are already in a vehicle."
 		)
+
+	if entry_check.is_valid():
+		var why := str(entry_check.call(rider_id, vehicle))
+
+		if not why.is_empty():
+			return _refuse(rider_id, vehicle.def.id, why)
 
 	var seat := (
 		vehicle.def.get_seat(seat_id) if seat_id != &"" else vehicle.first_free_seat()

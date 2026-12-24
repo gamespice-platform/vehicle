@@ -1,0 +1,1 @@
+{"vehicles":[{"id":"tank","scene":"res://fixtures/car.tscn","seats":[{"id":"driver","drives":true}]}]}

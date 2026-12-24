@@ -25,5 +25,7 @@ extends RefCounted
 #    loaded; GSVehicleBreakage.native_feel; GSVehicleChassis.native_rig(). Overrides stay in script.
 # 6: tracked, bike, boat and jet chassis (their arithmetic in GSSimVehicleCraft when GameSpice Sim is loaded),
 #    GSVehicleCommand.pitch/roll/yaw/boost/stunt with to_array()/from_array(), turrets in gs_vehicle_mounts.gd.
-const LEVEL := 6
+# 7: core/gs_vehicle_providers.gd (catalogues from addons/*/vehicle_provider.gd); runtime/gs_vehicle_pads.gd (spawn pads);
+#    GSVehicleRide.entry_check.
+const LEVEL := 7
 const OLDEST := 1

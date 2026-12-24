@@ -1,0 +1,97 @@
+extends RefCounted
+
+## The spawn pad and vehicle provider sections of the suite.
+
+const Pads := preload("res://addons/gs_vehicle/runtime/gs_vehicle_pads.gd")
+const Providers := preload("res://addons/gs_vehicle/core/gs_vehicle_providers.gd")
+
+var t: Node
+
+
+func _init(suite: Node) -> void:
+	t = suite
+
+
+func test_providers() -> void:
+	t._section("vehicle providers")
+
+	var found := Providers.providers("res://fixtures/providers")
+	t._check(found.size() == 2 and found[0]["name"] == "alpha", "every provider folder is found, by name", str(found))
+
+	var cat := Providers.catalogue("res://fixtures/providers")
+	t._check(cat.size() == 2 and cat.has(&"tank") and cat.has(&"jet"), "their catalogues are one")
+	t._check(cat.get_vehicle(&"tank").scene_path == "res://fixtures/car.tscn", "and an id used twice stays with the first")
+	t._check(Providers.credits("res://fixtures/providers") == ["alpha"], "with their credits")
+	t._check(Providers.catalogue("res://fixtures/nothing").size() == 0, "no provider is an empty catalogue, not an error")
+
+	t._done()
+
+
+func test_pads() -> void:
+	t._section("spawn pads")
+
+	var spawner: GSVehicleSpawner = t._spawner()
+	spawner.per_player_budget = 4
+	var pads: Node = Pads.new()
+	pads.spawner = spawner
+	pads.team_of = func(rider: StringName) -> String: return "red" if rider == &"alice" else "blue"
+	t._world.add_child(pads)
+
+	var one := {"id": "a", "vehicle": "jeep", "pos": [200, 1, 0], "yaw": 90, "team": "red", "respawn_sec": 2, "abandon_sec": 3}
+	var two := {"id": "b", "vehicle": "jeep", "pos": [220, 1, 0]}
+	pads.apply([one, two, {"vehicle": "jeep"}])
+	pads.step(0.5)
+	t._check(pads.pads().size() == 2 and spawner.world_count() == 0, "disabled pads spawn nothing, and a pad with no id is dropped")
+
+	pads.set_enabled(true)
+	pads.step(0.5)
+	var jeep: GSVehicleInstance = pads.vehicle_of("a")
+	t._check(jeep != null and pads.vehicle_of("b") != null, "enabled, each pad fills, whatever the per-player budget")
+	t._check(jeep != null and absf(jeep.body().global_basis.get_euler().y - PI * 0.5) < 0.01, "facing its yaw")
+
+	t._check(not spawner.ride.enter(jeep, &"bob").ok, "another team is refused")
+	t._check(spawner.ride.enter(jeep, &"alice").ok, "the pad's team gets in")
+
+	jeep.body().global_position = Vector3(200, 1, 30)
+	pads.step(10.0)
+	t._check(pads.vehicle_of("a") == jeep, "an occupied vehicle is never abandoned")
+	spawner.ride.exit(jeep, &"alice", true)
+	jeep.body().global_position = Vector3(200, 1, 30)
+	pads.step(2.0)
+	t._check(pads.vehicle_of("a") == jeep, "an empty one away from the pad is given its time")
+	pads.step(2.0)
+	t._check(pads.vehicle_of("a") == null, "and then taken back")
+	pads.step(0.5)
+	t._check(pads.vehicle_of("a") != null, "with a new one on the pad")
+
+	spawner.destroy(pads.vehicle_of("a").instance_id)
+	pads.step(1.0)
+	t._check(pads.vehicle_of("a") == null, "a destroyed vehicle is not replaced at once")
+	pads.step(1.5)
+	t._check(pads.vehicle_of("a") != null, "but after respawn_sec")
+
+	var kept: GSVehicleInstance = pads.vehicle_of("b")
+	var moved := one.duplicate()
+	moved["pos"] = [200, 1, 10]
+	pads.apply([moved, two])
+	pads.step(0.0)
+	t._check(pads.vehicle_of("a").position().distance_to(Vector3(200, 1, 10)) < 0.5, "a moved pad refills at its new place")
+	t._check(pads.vehicle_of("b") == kept, "and an untouched one keeps its vehicle")
+	pads.apply([moved])
+	t._check(pads.vehicle_of("b") == null and not kept.is_alive(), "a deleted pad takes its empty vehicle with it")
+
+	pads.set_enabled(false)
+	t._check(pads.vehicle_of("a") == null, "disabling removes the pads' vehicles")
+
+	var world := "user://pads_selftest.json"
+	FileAccess.open(world, FileAccess.WRITE).store_string(JSON.stringify({"vehicle_pads": [one]}))
+	t._check(Pads.read_world(world).size() == 1, "pads load from the world doc")
+	var side := "user://pads_selftest.pads.json"
+	FileAccess.open(side, FileAccess.WRITE).store_string(JSON.stringify({"vehicle_pads": [one, two]}))
+	t._check(Pads.read_world(world).size() == 2, "and the editor's pads file beside it wins")
+	DirAccess.remove_absolute(world)
+	DirAccess.remove_absolute(side)
+
+	pads.free()
+	spawner.queue_free()
+	t._done()
