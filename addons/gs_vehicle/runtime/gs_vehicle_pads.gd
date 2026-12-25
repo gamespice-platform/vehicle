@@ -45,6 +45,9 @@ var teams_on: Callable = Callable()
 
 var enabled := false
 
+## Goes up with every [method apply], so a host that mirrors the pads knows to look again.
+var revision := 0
+
 ## Pad id -> {pad, vehicle (instance id, 0 = none), wait, away}.
 var _pads: Dictionary = {}
 
@@ -60,6 +63,7 @@ var _next_check: Callable = Callable()
 ## vehicle is refilled, unless somebody is sitting in its vehicle: they keep it. A pad that
 ## is gone or switched off takes its empty vehicle with it.
 func apply(list: Array) -> void:
+	revision += 1
 	var next: Dictionary = {}
 
 	for raw in list:

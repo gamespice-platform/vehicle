@@ -85,6 +85,12 @@ func _body_extent(body: RigidBody3D) -> Vector3:
 ## The box round the body's first measurable collision shape, in the body's own space.
 # hot-script: runs once, at setup.
 func _body_box(body: RigidBody3D) -> AABB:
+	return box_of(body)
+
+
+## [method _body_box] for anybody: [method GSVehicleInstance.hull] keeps the answer.
+# hot-script: runs once a vehicle.
+static func box_of(body: RigidBody3D) -> AABB:
 	for child in body.get_children():
 		var shape := child as CollisionShape3D
 

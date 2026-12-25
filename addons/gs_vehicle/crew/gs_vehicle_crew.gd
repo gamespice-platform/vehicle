@@ -26,11 +26,14 @@ const TAKE_RANGE := 20.0
 const DRIVE_MIN := 25.0
 ## Seconds between new routes.
 const REPATH := 4.0
+## And before asking again when [member path] answered null.
+const RETRY := 0.25
 ## Aim error, radians, inside which a gunner fires.
 const ON_TARGET := 0.06
 ## A pilot's height above where they took off.
 const CRUISE := 90.0
 
+## Callable(from, to) -> PackedVector3Array, empty for "drive straight", or null for "not this tick".
 var path: Callable = Callable()
 var goal: Callable = Callable()
 var target: Callable = Callable()
@@ -136,8 +139,10 @@ func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) 
 
 	if to is Vector3 and state["wait"] <= 0.0:
 		state["wait"] = REPATH
-		var route: PackedVector3Array = path.call(vehicle.position(), to) if path.is_valid() else PackedVector3Array()
-		if route.is_empty():
+		var route: Variant = path.call(vehicle.position(), to) if path.is_valid() else PackedVector3Array()
+		if route == null:
+			state["wait"] = RETRY
+		elif route.is_empty():
 			driver.set_target(to)
 		else:
 			driver.set_route(route)

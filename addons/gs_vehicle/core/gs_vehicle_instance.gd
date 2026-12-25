@@ -62,6 +62,8 @@ var autopilot: GSVehicleDriver = null
 
 var meta: Dictionary = {}
 
+var _hull := AABB()
+
 
 func is_alive() -> bool:
 	return alive and node != null and is_instance_valid(node)
@@ -69,6 +71,34 @@ func is_alive() -> bool:
 
 func body() -> RigidBody3D:
 	return node as RigidBody3D if is_alive() and node is RigidBody3D else null
+
+
+## The box round the body, in its own space, measured once.
+# hot-script: measured once a vehicle, then a member read.
+func hull() -> AABB:
+	if not _hull.has_volume():
+		var rigid := body()
+		if rigid == null:
+			return AABB(-Vector3.ONE, Vector3.ONE * 2.0)
+		_hull = GSVehicleChassis.box_of(rigid)
+	return _hull
+
+
+## The middle of [method hull] in the world.
+# hot-script: one transform, only while the vehicle runs at people.
+func hull_centre() -> Vector3:
+	return node.global_transform * hull().get_center() if is_alive() else Vector3.ZERO
+
+
+## Metres from [param point] to the nearest side of the hull, 0 inside it. What "in reach" means
+## for a long vehicle, whose centre is metres from its nose.
+# hot-script: one transform, when somebody asks to get in.
+func distance_to(point: Vector3) -> float:
+	if not is_alive():
+		return INF
+	var box := hull()
+	var at := node.global_transform.affine_inverse() * point
+	return at.distance_to(at.clamp(box.position, box.end))
 
 
 func position() -> Vector3:

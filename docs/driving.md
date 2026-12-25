@@ -109,6 +109,8 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 
 `client/` (camera from `def.meta.cameras`, HUD, audio, texture tier) and `crew/GSVehicleCrew` (bots that drive, board and man guns, with the host's nav and targets passed in) are loaded by path by a host that wants them. A dedicated server loads none of `client/`, and nothing else in the addon depends on either.
 
+`crew/gs_vehicle_walker.gd` gets a bot to the vehicle: the host's route, asked for every few seconds, and the corner to walk at now. `runtime/gs_vehicle_run_over.gd` answers who a moving vehicle has just hit and for how much (speed times mass, once per cooldown); who is on foot, teams and the damage itself are the host's.
+
 ## Deliberately not here
 
 - **No prediction.** A decision, not a gap.
