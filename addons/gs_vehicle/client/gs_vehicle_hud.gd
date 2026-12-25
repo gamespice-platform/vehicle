@@ -25,7 +25,8 @@ var _state: Dictionary = {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Offsets too: the anchors alone leave a new control at zero size, and everything drawn off the screen.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
 func show_state(state: Dictionary) -> void:

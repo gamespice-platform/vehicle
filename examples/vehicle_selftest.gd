@@ -19,13 +19,13 @@ const CraftTests := preload("vehicle_selftest_craft.gd")
 const PadTests := preload("vehicle_selftest_pads.gd")
 const AnimTests := preload("vehicle_selftest_anim.gd")
 
-const CHECKS := 342
+const CHECKS := 343
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
 ## bailed out early after a failed guard is counted as not finished on purpose. The CHECKS
 ## total is the other half — see docs/testing.md.
-const SECTIONS := 47
+const SECTIONS := 48
 
 
 func _ready() -> void:
@@ -79,6 +79,7 @@ func _run() -> void:
 	await AnimTests.new(self).test_animator()
 	await CraftTests.new(self).test_craft()
 	await _test_deferred_queries()
+	_test_hud_size()
 	_test_space_query_audit()
 
 	print("")
@@ -104,6 +105,20 @@ func _run() -> void:
 		get_tree().quit(1)
 		return
 	get_tree().quit(1 if _failed > 0 else 0)
+
+
+# --- HUD ----------------------------------------------------------------------
+
+func _test_hud_size() -> void:
+	_section("hud size")
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var hud: Control = load("res://addons/gs_vehicle/client/gs_vehicle_hud.gd").new()
+	layer.add_child(hud)
+	_check(hud.size.is_equal_approx(get_viewport().get_visible_rect().size),
+		"the vehicle HUD covers the screen", "%s of %s" % [hud.size, get_viewport().get_visible_rect().size])
+	layer.queue_free()
+	_done()
 
 
 # --- Data ---------------------------------------------------------------------
