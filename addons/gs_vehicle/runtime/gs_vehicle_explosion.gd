@@ -11,6 +11,7 @@ const LIFETIME := 9.0
 ## Puts an explosion at [param at] under [param parent] and returns it. [param power] 1 is a
 ## truck; 2 is twice the size. [param sound] is heard from the same place, on the SFX bus when there is one, and
 ## outlives the wreck's own node; null is silent.
+# hot-script: runs once per destroyed vehicle, client effect only
 static func spawn(parent: Node, at: Vector3, power: float = 1.0, sound: AudioStream = null) -> GSVehicleExplosion:
 	if parent == null or not parent.is_inside_tree():
 		return null
@@ -25,6 +26,7 @@ static func spawn(parent: Node, at: Vector3, power: float = 1.0, sound: AudioStr
 	return boom
 
 
+# hot-script: runs once per destroyed vehicle, client effect only
 func _bang(sound: AudioStream) -> void:
 	var player := AudioStreamPlayer3D.new()
 	player.name = "Bang"
