@@ -369,9 +369,22 @@ func _fill(state: Dictionary) -> void:
 		state["wait"] = maxf(pad["respawn_sec"], 5.0)
 		return
 
+	vehicle.node.global_position.y += _stand_height(vehicle)
 	vehicle.meta[&"team"] = _side(pad)
 	state["vehicle"] = vehicle.instance_id
 	state["away"] = 0.0
+
+
+## How far [param vehicle]'s origin is above its tyres or its hull's underside: a pad is the ground under
+## the vehicle, and a wheel that starts in the ground never finds it.
+# hot-script: once per vehicle a pad makes
+func _stand_height(vehicle: GSVehicleInstance) -> float:
+	var height := -vehicle.hull().position.y
+	for child in vehicle.node.get_children():
+		var wheel := child as VehicleWheel3D
+		if wheel != null:
+			height = maxf(height, wheel.wheel_radius + wheel.wheel_rest_length - wheel.position.y)
+	return maxf(height, 0.0)
 
 
 # hot-script: a few map pads looked at twice a second or on an event, never per tick

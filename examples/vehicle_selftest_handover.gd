@@ -95,6 +95,16 @@ func _test_exit_placement() -> void:
 		"and it is beside the vehicle"
 	)
 
+	# Sprung low enough for its exits to be under the floor.
+	var stood := jeep.node.global_position
+	var lowest := INF
+	for offset in seat.exit_offsets:
+		lowest = minf(lowest, offset.y)
+	jeep.node.global_position.y = -lowest - 0.1
+	var sagged := spawner.ride.find_exit_position(jeep, seat)
+	_check(sagged.ok and (sagged.value as Vector3).y >= 0.0, "a sagging vehicle can be left, onto the floor", str(sagged.value))
+	jeep.node.global_position = stood
+
 	# Walls on the first two candidates: the sweep must fall through to the third
 	# rather than putting the player in the rock.
 	var left := _wall(Vector3(-2.0, 1.0, 0.0), Vector3(1.5, 3, 6))

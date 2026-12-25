@@ -40,6 +40,9 @@ signal exited(
 ## where they would have got out.
 signal refused(rider_id: StringName, vehicle_id: StringName, reason: String)
 
+## Metres above a seat's exit offset that are tried, in order.
+const EXIT_LIFTS: Array[float] = [0.0, 0.2, 0.4]
+
 ## Called when a rider is seated: `func(rider_id, vehicle, seat) -> void`.
 ##
 ## Where a game stops its own controller, parents its camera and switches its input.
@@ -304,15 +307,18 @@ func find_exit_position(
 	query.exclude = _exclusions(vehicle)
 
 	for offset in seat.exit_offsets:
-		var candidate := transform * offset
+		# An offset at the wheels' height is in the floor once the springs sag or the ground
+		# rises, so each is tried a step higher too before the next one is.
+		for lift: float in EXIT_LIFTS:
+			var candidate := transform * offset + Vector3.UP * lift
 
-		# The capsule is centred on the rider's middle, not on their feet. A sweep at
-		# the exit position itself tests the space around their ankles and finds a
-		# doorway they cannot fit through standing up.
-		query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3.UP * seat.exit_height * 0.5)
+			# The capsule is centred on the rider's middle, not on their feet. A sweep at
+			# the exit position itself tests the space around their ankles and finds a
+			# doorway they cannot fit through standing up.
+			query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3.UP * seat.exit_height * 0.5)
 
-		if space.intersect_shape(query, 1).is_empty():
-			return GSResult.success(candidate)
+			if space.intersect_shape(query, 1).is_empty():
+				return GSResult.success(candidate)
 
 	return GSResult.fail(
 		GSError.CODE_STATE,

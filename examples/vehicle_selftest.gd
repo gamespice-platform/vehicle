@@ -20,7 +20,7 @@ const PadTests := preload("vehicle_selftest_pads.gd")
 const AnimTests := preload("vehicle_selftest_anim.gd")
 const PeopleTests := preload("vehicle_selftest_people.gd")
 
-const CHECKS := 361
+const CHECKS := 364
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -636,6 +636,12 @@ func _test_brakes() -> void:
 		"%.2f m against %.2f m" % [heavy, at_60]
 	)
 
+	# Suspension answers mass by itself, up to the engine's force cap: past it a car sits on its hull.
+	var light_up: float = await _settled_height(800.0, Vector3(992, 1.0, -250))
+	var heavy_up: float = await _settled_height(2600.0, Vector3(1008, 1.0, -250))
+	_check(absf(light_up - heavy_up) < 0.05, "a heavy car stands as high on its wheels as a light one",
+		"%.2f m against %.2f m" % [heavy_up, light_up])
+
 	# The brake values on the wheels, which is where the step goes in.
 	var spawner := _spawner()
 	var jeep := spawner.spawn(&"jeep", Vector3(1000, 1.0, -300))
@@ -699,6 +705,21 @@ func _test_brakes() -> void:
 
 
 ## Metres a jeep of [param mass] takes to stop from 50 km/h at [param rate] physics ticks.
+func _settled_height(mass: float, at: Vector3) -> float:
+	var spawner := _spawner()
+	var def := _jeep()
+	def.id = &"weighed"
+	def.tunables.mass = mass
+	spawner.catalogue.add(def)
+	var car := spawner.spawn(&"weighed", at)
+	for i in 180:
+		await get_tree().physics_frame
+	var height := car.position().y
+	spawner.queue_free()
+	await get_tree().physics_frame
+	return height
+
+
 func _stopping_distance(mass: float, rate: int, at: Vector3) -> float:
 	Engine.physics_ticks_per_second = rate
 	await get_tree().physics_frame

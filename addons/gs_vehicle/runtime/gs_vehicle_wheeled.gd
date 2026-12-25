@@ -19,6 +19,9 @@ extends GSVehicleChassis
 ## behaves like a sliding crate, which is the sort of wrongness an operator reports as
 ## "the handling feels off" a week later.
 
+## How many times its share of the weight a wheel can push back, for landings and corners.
+const SUSPENSION_LOADS := 4.0
+
 ## The wheels, in the order they were found. Cached, because walking the children of a
 ## body every tick for four nodes is work done sixty times a second for no reason.
 var _wheels: Array[VehicleWheel3D] = []
@@ -106,7 +109,10 @@ func _pick_handbrake_wheels() -> void:
 
 
 func _apply_wheel_tunables() -> void:
+	# The engine's cap is 6000 N a wheel, less than a quarter of a 2.6 t car: it sinks onto its hull.
+	var strongest := maxf(6000.0, tunables.mass * 9.8 * SUSPENSION_LOADS / maxi(_wheels.size(), 1))
 	for wheel in _wheels:
+		wheel.suspension_max_force = strongest
 		wheel.suspension_travel = tunables.suspension_travel
 		wheel.suspension_stiffness = tunables.suspension_stiffness
 		wheel.damping_compression = tunables.damping_compression

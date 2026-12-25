@@ -75,7 +75,13 @@ func test_pads() -> void:
 	moved["pos"] = [200, 1, 10]
 	pads.apply([moved, two])
 	pads.step(0.0)
-	t._check(pads.vehicle_of("a").position().distance_to(Vector3(200, 1, 10)) < 0.5, "a moved pad refills at its new place")
+	var stood: Vector3 = pads.vehicle_of("a").position() - Vector3(200, 1, 10)
+	t._check(Vector2(stood.x, stood.z).length() < 0.5, "a moved pad refills at its new place")
+	var under := INF
+	for child: Node in pads.vehicle_of("a").node.get_children():
+		if child is VehicleWheel3D:
+			under = minf(under, stood.y + child.position.y - child.wheel_radius)
+	t._check(under >= 0.0 and under < 0.6, "with its tyres on the pad, not its middle", str(under))
 	t._check(pads.vehicle_of("b") == kept, "and an untouched one keeps its vehicle")
 	pads.apply([moved])
 	t._check(pads.vehicle_of("b") == null and not kept.is_alive(), "a deleted pad takes its empty vehicle with it")
