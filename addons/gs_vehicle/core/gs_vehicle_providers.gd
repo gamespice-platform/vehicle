@@ -74,8 +74,12 @@ static func merge(into: Catalogue, from: Catalogue) -> PackedStringArray:
 	for def in from.vehicles:
 		if into.has(def.id):
 			GSLog.warn("vehicle", "two vehicle providers use one id", {"id": String(def.id)})
-		elif into.add(def).ok:
-			added.append(String(def.id))
+		else:
+			var done := into.add(def)
+			if done.ok:
+				added.append(String(def.id))
+			else:
+				GSLog.warn("vehicle", "a provider's vehicle is not valid", {"id": String(def.id), "why": str(done.error)})
 
 	return added
 

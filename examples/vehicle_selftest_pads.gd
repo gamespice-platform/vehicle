@@ -82,16 +82,105 @@ func test_pads() -> void:
 
 	pads.set_enabled(false)
 	t._check(pads.vehicle_of("a") == null, "disabling removes the pads' vehicles")
+	pads.free()
+	spawner.queue_free()
+	t._done()
 
-	var world := "user://pads_selftest.json"
-	FileAccess.open(world, FileAccess.WRITE).store_string(JSON.stringify({"vehicle_pads": [one]}))
-	t._check(Pads.read_world(world).size() == 1, "pads load from the world doc")
-	var side := "user://pads_selftest.pads.json"
-	FileAccess.open(side, FileAccess.WRITE).store_string(JSON.stringify({"vehicle_pads": [one, two]}))
-	t._check(Pads.read_world(world).size() == 2, "and the editor's pads file beside it wins")
-	DirAccess.remove_absolute(world)
-	DirAccess.remove_absolute(side)
+
+const ONE := {"id": "a", "vehicle": "jeep", "pos": [240, 1, 0], "yaw": 90, "team": "red", "respawn_sec": 2, "abandon_sec": 3}
+const TWO := {"id": "b", "vehicle": "jeep", "pos": [260, 1, 0]}
+
+
+func test_pads_edited() -> void:
+	t._section("spawn pads under an edit")
+
+	var spawner: GSVehicleSpawner = t._spawner()
+	var pads: Node = Pads.new()
+	pads.spawner = spawner
+	t._world.add_child(pads)
+	pads.set_enabled(true)
+
+	_moved_while_driven(pads, spawner)
+	await _blocked_then_clear(pads)
+	_put_back(pads, spawner)
+	_bad_data(pads)
 
 	pads.free()
 	spawner.queue_free()
 	t._done()
+
+
+func _moved_while_driven(pads: Node, spawner: GSVehicleSpawner) -> void:
+	pads.apply([ONE])
+	pads.step(0.5)
+	var driven: GSVehicleInstance = pads.vehicle_of("a")
+	spawner.ride.enter(driven, &"alice")
+	var moved := ONE.duplicate()
+	moved["pos"] = [240, 1, 20]
+	pads.apply([moved])
+	pads.step(10.0)
+	t._check(driven.is_alive() and pads.vehicle_of("a") != null and pads.vehicle_of("a") != driven,
+		"a driven vehicle stays with its driver when its pad moves, and the pad refills")
+	spawner.ride.exit(driven, &"alice", true)
+	pads.step(2.0)
+	t._check(driven.is_alive(), "left, it is given its time")
+	pads.step(2.0)
+	t._check(not driven.is_alive() and spawner.world_count() == 1, "and then goes: no vehicle without a pad is left behind")
+
+	var over: GSVehicleInstance = pads.vehicle_of("a")
+	over.body().global_basis = Basis(Vector3.FORWARD, PI)
+	pads.step(4.0)
+	t._check(not over.is_alive(), "an overturned one is taken back on its own pad")
+
+
+func _blocked_then_clear(pads: Node) -> void:
+	pads.apply([])
+	await t.get_tree().physics_frame
+	await t.get_tree().physics_frame
+	var rider: CharacterBody3D = t._rider()
+	rider.global_position = Vector3(260, 1.5, 0)
+	await t.get_tree().physics_frame
+	pads.apply([TWO])
+	pads.step(0.5)
+	t._check(pads.vehicle_of("b") == null, "a pad somebody stands on waits")
+	rider.global_position = Vector3(260, 1.5, 12)
+	await t.get_tree().physics_frame
+	pads.step(0.5)
+	t._check(pads.vehicle_of("b") != null, "and fills once it is clear")
+	rider.queue_free()
+
+
+func _put_back(pads: Node, spawner: GSVehicleSpawner) -> void:
+	t._world.remove_child(pads)
+	t._world.add_child(pads)
+	pads.team_of = func(_rider: StringName) -> String: return "blue"
+	pads.vehicle_of("b").meta[&"team"] = "red"
+	t._check(not spawner.ride.enter(pads.vehicle_of("b"), &"bob").ok, "pads put back in the tree still hold the team rule")
+	pads.vehicle_of("b").meta[&"team"] = ""
+	spawner.ride.enter(pads.vehicle_of("b"), &"bob")
+	pads.apply([])
+	pads.set_enabled(false)
+	spawner.tick(1.0 / 60.0)  # an occupied vehicle goes on the spawner's next step
+	t._check(spawner.world_count() == 0, "disabling takes the let-go ones too")
+
+
+func _bad_data(pads: Node) -> void:
+	var twice := TWO.duplicate()
+	twice["pos"] = [0, 0, 0]
+	pads.apply([TWO, twice])
+	t._check(pads.pads().size() == 1 and pads.pads()[0]["pos"] == Vector3(260, 1, 0), "an id used twice stays with the first")
+	var odd: Dictionary = Pads.normalize({"id": 3.0, "vehicle": "jeep", "pos": [1, 2, 3], "yaw": null, "team": 2.0,
+		"respawn_sec": "soon", "abandon_sec": -4, "enabled": "yes"})
+	t._check(odd["id"] == "3" and odd["team"] == "2" and odd["yaw"] == 0.0 and odd["respawn_sec"] == Pads.RESPAWN_SEC
+		and odd["abandon_sec"] == 0.0 and odd["enabled"] == true, "a field of the wrong type is its default", str(odd))
+	t._check(Pads.normalize({"id": "x", "vehicle": "jeep", "pos": [1, "2", null]}).is_empty(), "a position that is no position is no pad")
+
+	var world := "user://pads_selftest.json"
+	FileAccess.open(world, FileAccess.WRITE).store_string(JSON.stringify({"vehicle_pads": [ONE]}))
+	DirAccess.remove_absolute("user://pads_selftest.pads.json")
+	t._check(Pads.read_world(world).size() == 1, "pads load from the world doc")
+	var side := "user://pads_selftest.pads.json"
+	FileAccess.open(side, FileAccess.WRITE).store_string(JSON.stringify({"vehicle_pads": [ONE, TWO]}))
+	t._check(Pads.read_world(world).size() == 2, "and the editor's pads file beside it wins")
+	DirAccess.remove_absolute(world)
+	DirAccess.remove_absolute(side)

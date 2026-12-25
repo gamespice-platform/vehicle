@@ -127,7 +127,7 @@ func _test_rider_freed_aboard() -> void:
 ## Every file that asks the physics space a question. A new one fails here until it is added and
 ## listed in GameSpice Physics docs/threading.md, because with physics on its own thread each caller
 ## must run inside the physics step.
-const QUERY_FILES: Array[String] = ["runtime/gs_vehicle_craft.gd", "runtime/gs_vehicle_hover.gd", "runtime/gs_vehicle_ride.gd"]
+const QUERY_FILES: Array[String] = ["runtime/gs_vehicle_craft.gd", "runtime/gs_vehicle_hover.gd", "runtime/gs_vehicle_pads.gd", "runtime/gs_vehicle_ride.gd"]
 const QUERY_NEEDLES: Array[String] = ["direct_space_state", "space.intersect_", "space.cast_motion(", "space.get_rest_info("]
 const TICK_ENTRY_NEEDLES: Array[String] = ["func _process(", "func _input(", "func _unhandled_input(", "call_deferred(", "await "]
 

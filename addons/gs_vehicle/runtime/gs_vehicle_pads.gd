@@ -6,8 +6,9 @@ extends Node
 ## A pad is [code]{id, vehicle, pos: [x, y, z], yaw (degrees), team ("" = anyone),
 ## respawn_sec, abandon_sec, enabled}[/code]. It puts a new vehicle out
 ## [code]respawn_sec[/code] after the last one is gone, takes back an empty one that has been
-## [constant AWAY] metres from the pad for [code]abandon_sec[/code] (0 = never), and with a
-## team set only that team gets in.
+## [constant AWAY] metres from the pad, or upside down, for [code]abandon_sec[/code]
+## (0 = never), and with a team set only that team gets in. A pad somebody or another vehicle
+## is standing on waits until it is clear.
 ##
 ## [codeblock]
 ## var pads := preload("res://addons/gs_vehicle/runtime/gs_vehicle_pads.gd").new()
@@ -19,7 +20,8 @@ extends Node
 ## [/codeblock]
 ##
 ## Off by default. Disabled it has no timer and no vehicles; enabled it looks at its pads
-## twice a second, never every tick. No `class_name`: preload this by path.
+## twice a second, never every tick. A vehicle still driven when its pad moves or goes stays
+## with its driver, and is taken back once it has stood empty. No `class_name`: preload this by path.
 
 const CHECK_SEC := 0.5
 ## Metres from its pad at which an empty vehicle counts as abandoned.
@@ -28,6 +30,9 @@ const RESPAWN_SEC := 30.0
 const ABANDON_SEC := 60.0
 const FORMAT := "gs-vehicle-pads"
 const USER_ROOT := "user://world_edits"
+## The space over a pad, turned with it, that has to be free of players and vehicles.
+const CLEAR_SIZE := Vector3(3.0, 2.0, 5.0)
+const CLEAR_HEIGHT := 1.1
 
 var spawner: GSVehicleSpawner = null
 
@@ -38,6 +43,9 @@ var enabled := false
 
 ## Pad id -> {pad, vehicle (instance id, 0 = none), wait, away}.
 var _pads: Dictionary = {}
+
+## Instance id -> {away, limit}: vehicles somebody was in when their pad moved or went.
+var _strays: Dictionary = {}
 
 var _timer: Timer = null
 var _hooked: GSVehicleSpawner = null
@@ -57,6 +65,11 @@ func apply(list: Array) -> void:
 			continue
 
 		var id: String = pad["id"]
+
+		if next.has(id):
+			GSLog.warn("vehicle", "two vehicle pads use one id; the first is kept", {"id": id})
+			continue
+
 		var state: Dictionary = _pads.get(id, {"vehicle": 0, "wait": 0.0, "away": 0.0})
 		var old: Dictionary = state.get("pad", {})
 		var moved: bool = not old.is_empty() and (old["vehicle"] != pad["vehicle"]
@@ -96,6 +109,10 @@ func set_enabled(on: bool) -> void:
 			state["wait"] = 0.0
 			if id != 0 and spawner != null:
 				spawner.remove(id)
+		for id: int in _strays.keys():
+			if spawner != null:
+				spawner.remove(id)
+		_strays.clear()
 
 	_refresh()
 
@@ -113,6 +130,7 @@ func vehicle_of(pad_id: String) -> GSVehicleInstance:
 
 
 ## Why [param rider_id] may not get into [param vehicle], or "".
+# hot-script: runs once when somebody asks to get in, never per tick
 func refusal(rider_id: StringName, vehicle: GSVehicleInstance) -> String:
 	var team := str(vehicle.meta.get(&"team", ""))
 
@@ -128,6 +146,8 @@ func step(delta: float) -> void:
 	if not enabled or spawner == null or not spawner.authoritative:
 		return
 
+	_step_strays(delta)
+
 	for state: Dictionary in _pads.values():
 		var pad: Dictionary = state["pad"]
 
@@ -136,7 +156,7 @@ func step(delta: float) -> void:
 
 		if state["vehicle"] == 0:
 			state["wait"] = float(state["wait"]) - delta
-			if state["wait"] <= 0.0:
+			if state["wait"] <= 0.0 and _is_clear(pad):
 				_fill(state)
 			continue
 
@@ -149,7 +169,8 @@ func step(delta: float) -> void:
 			spawner.remove(gone)
 			continue
 
-		if pad["abandon_sec"] <= 0.0 or not vehicle.is_empty() or vehicle.position().distance_to(pad["pos"]) <= AWAY:
+		if pad["abandon_sec"] <= 0.0 or not vehicle.is_empty() or (
+				vehicle.position().distance_to(pad["pos"]) <= AWAY and not vehicle.is_inverted()):
 			state["away"] = 0.0
 			continue
 
@@ -161,42 +182,109 @@ func step(delta: float) -> void:
 			state["wait"] = 0.0
 
 
-## [param raw] with every field present, [code]pos[/code] as a Vector3; {} without an id and
-## a vehicle.
+## Vehicles let go with somebody in them: removed once they have stood empty.
+# hot-script: a few map pads looked at twice a second or on an event, never per tick
+func _step_strays(delta: float) -> void:
+	for id: int in _strays.keys():
+		var stray: Dictionary = _strays[id]
+		var vehicle := spawner.get_vehicle(id)
+
+		if vehicle == null:
+			_strays.erase(id)
+		elif not vehicle.is_empty():
+			stray["away"] = 0.0
+		else:
+			stray["away"] = float(stray["away"]) + delta
+			if stray["away"] >= stray["limit"]:
+				_strays.erase(id)
+				spawner.remove(id)
+
+	if _strays.is_empty() and _pads.is_empty():
+		_refresh()
+
+
+## Whether no player and no vehicle is standing where [param pad] puts its vehicle. Physics step only.
+# hot-script: only for a pad that is due a vehicle, at most twice a second
+func _is_clear(pad: Dictionary) -> bool:
+	var world := spawner.get_viewport().find_world_3d() if spawner.is_inside_tree() else null
+
+	if world == null:
+		return true
+
+	var box := BoxShape3D.new()
+	box.size = CLEAR_SIZE
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = box
+	query.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(pad["yaw"])), pad["pos"] + Vector3.UP * CLEAR_HEIGHT)
+
+	for hit: Dictionary in world.direct_space_state.intersect_shape(query, 32):
+		var body: Object = hit["collider"]
+		if body == null or (body as Node).is_queued_for_deletion():
+			continue
+		if body is CharacterBody3D or spawner.get_vehicle(body.get_instance_id()) != null:
+			return false
+
+	return true
+
+
+## [param raw] with every field present and of its type, [code]pos[/code] as a Vector3; {}
+## without an id, a vehicle and a position. A field of the wrong type is its default.
 static func normalize(raw: Variant) -> Dictionary:
 	if not raw is Dictionary:
 		return {}
 
 	var d: Dictionary = raw
-	var id := str(d.get("id", ""))
-	var vehicle := str(d.get("vehicle", ""))
-	var at: Variant = d.get("pos", null)
+	var id := _text(d.get("id"))
+	var vehicle := _text(d.get("vehicle"))
+	var at: Variant = d.get("pos")
+	var pos := Vector3.INF
 
-	if id.is_empty() or vehicle.is_empty() or not (at is Vector3 or (at is Array and (at as Array).size() == 3)):
+	if at is Vector3:
+		pos = at
+	elif at is Array and (at as Array).size() == 3:
+		pos = Vector3(_number(at[0], INF), _number(at[1], INF), _number(at[2], INF))
+
+	if id.is_empty() or vehicle.is_empty() or not pos.is_finite():
 		return {}
 
-	var pos: Vector3 = at if at is Vector3 else Vector3(float(at[0]), float(at[1]), float(at[2]))
+	var on: Variant = d.get("enabled", true)
 
 	return {
 		"id": id,
 		"vehicle": vehicle,
 		"pos": pos,
-		"yaw": float(d.get("yaw", 0.0)),
-		"team": str(d.get("team", "")),
-		"respawn_sec": maxf(float(d.get("respawn_sec", RESPAWN_SEC)), 0.0),
-		"abandon_sec": maxf(float(d.get("abandon_sec", ABANDON_SEC)), 0.0),
-		"enabled": bool(d.get("enabled", true)),
+		"yaw": _number(d.get("yaw"), 0.0),
+		"team": _text(d.get("team")),
+		"respawn_sec": maxf(_number(d.get("respawn_sec"), RESPAWN_SEC), 0.0),
+		"abandon_sec": maxf(_number(d.get("abandon_sec"), ABANDON_SEC), 0.0),
+		"enabled": not (on is bool or on is float or on is int) or bool(on),
 	}
 
 
+## Text, or a number as a whole one (json reads a team 2 as 2.0); "" for anything else.
+static func _text(value: Variant) -> String:
+	if value is float or value is int:
+		return str(int(value))
+	return str(value) if value is String or value is StringName else ""
+
+
+static func _number(value: Variant, fallback: float) -> float:
+	return float(value) if (value is float or value is int) and is_finite(float(value)) else fallback
+
+
 ## The pads of the world json at [param world_path]: its [code]<id>.pads.json[/code] (what
-## the map editor saves) when there is one, else its own [code]vehicle_pads[/code].
+## the map editor saves) when there is one, else its own [code]vehicle_pads[/code]. An
+## exported game cannot write res://, so there, and only there, the editor's copy under
+## [constant USER_ROOT] comes first.
 static func read_world(world_path: String) -> Array:
 	var beside := world_path.get_basename() + ".pads.json"
-	var user := "%s/%s/%s" % [USER_ROOT, world_path.get_file().get_basename(), beside.get_file()]
+	var paths := PackedStringArray([beside, world_path])
 
-	for path: String in [user if world_path.begins_with("res://") else "", beside, world_path]:
-		if path.is_empty() or not FileAccess.file_exists(path):
+	if world_path.begins_with("res://") and OS.has_feature("template"):
+		paths.insert(0, "%s/%s/%s" % [USER_ROOT, world_path.get_file().get_basename(), beside.get_file()])
+
+	for path in paths:
+		if not FileAccess.file_exists(path):
 			continue
 
 		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -216,28 +304,35 @@ func _exit_tree() -> void:
 		if _hooked.ride.entry_check == refusal:
 			_hooked.ride.entry_check = _next_check
 	_hooked = null
+	# Put back in the tree, it hooks the spawner again.
+	request_ready()
 
 
 func _ready() -> void:
 	_refresh()
 
 
+# hot-script: runs when the pads change, or once when the last one is gone, never per tick
 func _refresh() -> void:
-	if spawner != null and _hooked == null:
+	if spawner != null and not is_instance_valid(_hooked):
 		_hooked = spawner
 		spawner.removed.connect(_on_removed)
 		_next_check = spawner.ride.entry_check
 		spawner.ride.entry_check = refusal
 
-	var wanted := enabled and not _pads.is_empty() and is_inside_tree()
+	var wanted := enabled and not (_pads.is_empty() and _strays.is_empty()) and is_inside_tree()
 
 	if wanted and _timer == null:
 		_timer = Timer.new()
 		_timer.wait_time = CHECK_SEC
+		# _is_clear asks the physics space, which only answers inside the physics step.
+		_timer.process_callback = Timer.TIMER_PROCESS_PHYSICS
 		_timer.timeout.connect(step.bind(CHECK_SEC))
 		add_child(_timer)
 		_timer.start()
-		step.call_deferred(0.0)
+		var first := step.bind(0.0)
+		if not get_tree().physics_frame.is_connected(first):
+			get_tree().physics_frame.connect(first, CONNECT_ONE_SHOT)
 	elif not wanted and _timer != null:
 		_timer.queue_free()
 		_timer = null
@@ -265,15 +360,21 @@ func _vehicle(state: Dictionary) -> GSVehicleInstance:
 	return spawner.get_vehicle(state["vehicle"]) if spawner != null and state["vehicle"] != 0 else null
 
 
-## Forgets the pad's vehicle and removes it, unless somebody is in it.
+## Forgets the pad's vehicle and removes it; with somebody in it, once they have left it.
 # hot-script: a few map pads looked at twice a second or on an event, never per tick
 func _let_go(state: Dictionary) -> void:
 	var vehicle := _vehicle(state)
 	state["vehicle"] = 0
 	state["away"] = 0.0
 
-	if vehicle != null and vehicle.is_empty():
+	if vehicle == null:
+		return
+
+	if vehicle.is_empty():
 		spawner.remove(vehicle.instance_id)
+	else:
+		var limit: float = (state["pad"] as Dictionary)["abandon_sec"]
+		_strays[vehicle.instance_id] = {"away": 0.0, "limit": limit if limit > 0.0 else ABANDON_SEC}
 
 
 # hot-script: a few map pads looked at twice a second or on an event, never per tick
@@ -285,6 +386,8 @@ func _emptied(state: Dictionary) -> void:
 
 ## Destroyed, cleaned up or removed by an admin.
 func _on_removed(vehicle: GSVehicleInstance, _reason: StringName) -> void:
+	_strays.erase(vehicle.instance_id)
+
 	for state: Dictionary in _pads.values():
 		if state["vehicle"] == vehicle.instance_id:
 			_emptied(state)
