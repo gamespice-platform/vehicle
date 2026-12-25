@@ -37,17 +37,29 @@ var _extent := Vector3.ONE
 ## The middle of the collision shape in the body's own space; the wheels and hull points hang from it.
 var _centre := Vector3.ZERO
 var _native: RefCounted = null
-## [member _native] when this chassis' whole tick may run there.
 ## The [method _fit_inertia] mass.
 var _inertia_mass := 0.0
+## Whether [method _ticks_whole] found nothing overridden, for [member _whole_tunables].
 var _whole := false
 var _whole_tunables: GSVehicleTunables = null
+## Whether the last tick's crash check ran in Rust, which remembers its own last place and speed.
+var _crash_native := false
+## [member _native] when this chassis' step may run there.
 var _stepper: RefCounted = null
 var _gravity := 9.8
 var _query: PhysicsRayQueryParameters3D = null
 var _last_at := Vector3.ZERO
 var _last_velocity := Vector3.ZERO
 var _moving := false
+
+
+## The drop is from the middle of the collision shape: a craft's wheels and hull points hang from it too.
+# hot-script: runs once, at setup.
+func apply_body() -> void:
+	super.apply_body()
+	var body := vehicle.body()
+	if body != null and tunables.centre_of_mass_drop > 0.0:
+		body.center_of_mass += _body_box(body).get_center()
 
 
 func _setup() -> GSResult:
@@ -115,7 +127,11 @@ func _ticks_whole() -> bool:
 
 # hot-script: gathers the command for the one call into Rust.
 func drive(command: GSVehicleCommand, delta: float) -> void:
-	if vehicle == null or not vehicle.is_alive() or tunables == null or vehicle.body() == null or not _ticks_whole():
+	var alive := vehicle != null and vehicle.is_alive() and tunables != null and vehicle.body() != null
+	var whole := alive and _ticks_whole()
+	if whole != _crash_native:
+		_forget_motion(whole)
+	if not whole:
 		super.drive(command, delta)
 		return
 	var cmd := command if command != null else GSVehicleCommand.new()
@@ -136,6 +152,17 @@ func drive(command: GSVehicleCommand, delta: float) -> void:
 	# Last: a crash can destroy the vehicle, and nothing here may touch it after that.
 	if out[5] > 0.0:
 		impacted.emit(out[5], (out[5] - crash_speed) * crash_damage)
+
+
+## Script and Rust each remember the last tick for the crash check; the one taking over starts afresh, or the speed
+## gained while the other ran would read as a crash.
+# hot-script: runs only when the tick changes sides.
+func _forget_motion(whole: bool) -> void:
+	_crash_native = whole
+	_moving = false
+	if whole:
+		_native = ClassDB.instantiate(NATIVE_CLASS)
+		_stepper = _native
 
 
 ## The chassis' number in [code]GSSimVehicleCraft.step[/code]; -1 is one Rust does not know, solved in script.

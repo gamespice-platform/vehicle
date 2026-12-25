@@ -48,8 +48,10 @@ func setup(p_vehicle: GSVehicleInstance) -> GSResult:
 		return GSResult.fail(GSError.CODE_INVALID, "No vehicle to mount anything on.")
 
 	if ClassDB.class_exists(NATIVE_CLASS):
-		_native = ClassDB.instantiate(NATIVE_CLASS)
-		_pose_native = _native.has_method(&"mounts_step") and not GSNativeHooks.overridden(
+		var native: RefCounted = ClassDB.instantiate(NATIVE_CLASS)
+		# A library without mounts_step also drops what a cooldown overran, so its `mounts` is slower than the script's.
+		_native = native if native.has_method(&"mounts_step") else null
+		_pose_native = _native != null and not GSNativeHooks.overridden(
 			self, load("res://addons/gs_vehicle/runtime/gs_vehicle_mounts.gd"), ["_pose"], "vehicle mounts"
 		)
 
@@ -145,12 +147,12 @@ func _refill() -> void:
 # hot-script: writes node rotations, which only the engine's own call can do; skipped when unchanged.
 func _pose() -> void:
 	for i in _ids.size():
-		var yaw := _rest[i].x + _rows[i * ROW]
-		var pitch := _rest[i].y + _rows[i * ROW + 1]
-		if _yaw_nodes[i] != null and _yaw_nodes[i].rotation.y != yaw:
-			_yaw_nodes[i].rotation.y = yaw
-		if _pitch_nodes[i] != null and _pitch_nodes[i].rotation.x != pitch:
-			_pitch_nodes[i].rotation.x = pitch
+		# A Vector2 holds what a rotation can, so an aim that has not moved compares equal.
+		var turn := _rest[i] + Vector2(_rows[i * ROW], _rows[i * ROW + 1])
+		if _yaw_nodes[i] != null and _yaw_nodes[i].rotation.y != turn.x:
+			_yaw_nodes[i].rotation.y = turn.x
+		if _pitch_nodes[i] != null and _pitch_nodes[i].rotation.x != turn.y:
+			_pitch_nodes[i].rotation.x = turn.y
 
 
 ## The muzzle in the world, pointing down its -Z. From the node when the model has one, else from the hull and aim.

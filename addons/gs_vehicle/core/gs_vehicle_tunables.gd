@@ -123,6 +123,8 @@ extends GSConfig
 ## rigid body's default centre of mass is its origin, which on a vehicle scene is
 ## usually at the axle line or above it. Every physics-vehicle tutorial ends with this
 ## line and most of them do not say why.
+## [br][br]
+## The tracked, bike, boat and jet chassis measure it from the middle of the collision shape instead.
 @export_range(0.0, 3.0, 0.01) var centre_of_mass_drop: float = 0.5
 
 ## Linear damping, per second, written onto the body in place of the project's.

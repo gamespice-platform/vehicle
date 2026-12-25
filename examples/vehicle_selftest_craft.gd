@@ -319,7 +319,13 @@ func _test_step() -> void:
 		t._check(stepped or not ClassDB.class_exists(Craft.NATIVE_CLASS), "and its tick ran in Rust when that is loaded")
 		var has_tick := ClassDB.class_has_method(Craft.NATIVE_CLASS, &"tick") if ClassDB.class_exists(Craft.NATIVE_CLASS) else false
 		t._check(whole == has_tick and states[0] == states[1], "as one call, with the same state", "whole %s, %s / %s" % [whole, states[0], states[1]])
+	await _step_overrides()
+	await _step_bodies()
+	await _step_handover()
+	t._done()
 
+
+func _step_overrides() -> void:
 	var def := GSVehicleDef.make(&"craft_override", t.SKIFF)
 	def.kind = GSVehicleDef.Kind.CUSTOM
 	def.chassis_script_path = "res://fixtures/craft_override.gd"
@@ -347,10 +353,12 @@ func _test_step() -> void:
 	t._check(body.inertia.is_equal_approx(before * 2.0), "the inertia follows the mass", "%s from %s" % [body.inertia, before])
 	_spawner.remove(own.instance_id)
 
+
+func _step_bodies() -> void:
 	var heavy := _make("tracked", Vector3(3985, 0.6, 60), {"mass": 400.0})
 	await _drive(heavy, GSVehicleCommand.make(0.0, 0.0, 0.0), 2)
-	body = heavy.body()
-	before = body.inertia
+	var body := heavy.body()
+	var before := body.inertia
 	body.mass *= 0.5
 	await _drive(heavy, GSVehicleCommand.make(0.0, 0.0, 0.0), 1)
 	t._check(body.inertia.is_equal_approx(before * 0.5), "on the one call too", "%s from %s" % [body.inertia, before])
@@ -363,7 +371,38 @@ func _test_step() -> void:
 	heavy.chassis.apply_body()
 	t._check(is_equal_approx(body.center_of_mass.y, shape.position.y - 0.2), "the centre of mass drops from the shape's middle", str(body.center_of_mass))
 	_spawner.remove(heavy.instance_id)
-	t._done()
+
+	var def := GSVehicleDef.make(&"offset_hover", t.SKIFF)
+	def.kind = GSVehicleDef.Kind.HOVER
+	def.seats = [GSVehicleSeat.make(&"driver", true)]
+	def.tunables = GSVehicleTunables.new()
+	def.tunables.centre_of_mass_drop = 0.4
+	_spawner.catalogue.add(def)
+	var hover := _spawner.spawn(def.id, Vector3(3985, 0.6, 60))
+	body = hover.body()
+	for child in body.get_children():
+		if child is CollisionShape3D:
+			child.position.y += 0.6
+	hover.chassis.apply_body()
+	t._check(body.center_of_mass.is_equal_approx(Vector3(0.0, -0.4, 0.0)), "any other chassis drops it from the origin", str(body.center_of_mass))
+	_spawner.remove(hover.instance_id)
+
+
+func _step_handover() -> void:
+	var swapped := _make("tracked", Vector3(3985, 0.6, 60), {"mass": 400.0})
+	swapped.chassis.set("crash_speed", 5.0)
+	var idle := GSVehicleCommand.make(0.0, 0.0, 0.0)
+	var was: bool = Craft.native_solve
+	await _drive(swapped, idle, 2)
+	Craft.native_solve = false
+	swapped.body().linear_velocity = Vector3(0.0, 15.0, 0.0)
+	await _drive(swapped, idle, 1)
+	var crashes := [0]
+	swapped.chassis.connect("impacted", func(_change: float, _amount: float) -> void: crashes[0] += 1)
+	Craft.native_solve = was
+	await _drive(swapped, idle, 1)
+	t._check(crashes[0] == 0, "speed gained while script drove is no crash to Rust", str(crashes[0]))
+	_spawner.remove(swapped.instance_id)
 
 
 func _test_mounts() -> void:
