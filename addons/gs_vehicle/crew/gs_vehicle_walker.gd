@@ -10,6 +10,11 @@ extends RefCounted
 ## [/codeblock]
 ##
 ## No `class_name`: preload this by path.
+##
+## The walks are gs-sim's GSSimVehicleWalker where that is in; a script that extends this one keeps the script
+## path, so an override of any step of it is the one that runs.
+
+const NATIVE_CLASS := &"GSSimVehicleWalker"
 
 ## Seconds between routes, and before asking again when the host had no time for a search.
 const REPATH := 3.0
@@ -24,7 +29,11 @@ const MOVED := 4.0
 ## Callable(from, to) -> PackedVector3Array, empty for no way there, or null for "not this tick".
 var path: Callable = Callable()
 
+## Off to run the script twin.
+static var native := true
+
 var _walks: Dictionary[int, Walk] = {}
+var _solver: Object = null
 
 
 class Walk:
@@ -34,9 +43,17 @@ class Walk:
 	var goal := Vector3.INF
 
 
+func _init() -> void:
+	if ClassDB.class_exists(NATIVE_CLASS) and (get_script() as Script).get_base_script() == null:
+		_solver = ClassDB.instantiate(NATIVE_CLASS)
+
+
 ## Where [param bot], at [param from] and on its way to [param to], walks towards now.
 # hot-script: only for the few bots on their way to a vehicle.
+# native-twin: GSSimVehicleWalker.next
 func next(bot: int, from: Vector3, to: Vector3, delta: float) -> Vector3:
+	if native and _solver != null:
+		return _solver.call(&"next", bot, from, to, delta, path)  # perf-lint: allow dynamic_call one native call a walking bot
 	var walk: Walk = _walks.get(bot)
 	if walk == null:
 		walk = Walk.new()  # perf-lint: allow alloc once a walk
@@ -59,10 +76,14 @@ func next(bot: int, from: Vector3, to: Vector3, delta: float) -> Vector3:
 
 func forget(bot: int) -> void:
 	_walks.erase(bot)
+	if _solver != null:
+		_solver.call(&"forget", bot)  # perf-lint: allow dynamic_call when a bot stops walking
 
 
 func clear() -> void:
 	_walks.clear()
+	if _solver != null:
+		_solver.call(&"clear")  # perf-lint: allow dynamic_call on a map change
 
 
 static func _is_at(from: Vector3, corner: Vector3) -> bool:

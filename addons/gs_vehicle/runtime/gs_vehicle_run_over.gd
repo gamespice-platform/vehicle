@@ -11,6 +11,13 @@ extends RefCounted
 ## [/codeblock]
 ##
 ## No `class_name`: preload this by path.
+##
+## The loop over people is gs-sim's GSSimVehicleRunOver where that is in; [code]_sweep[/code] is its script twin.
+
+const NATIVE_CLASS := &"GSSimVehicleRunOver"
+
+## Off to run the script twin.
+static var native := true
 
 ## Speed, m/s, under which a vehicle only pushes past.
 var min_speed := 4.0
@@ -34,7 +41,14 @@ var hit_damage := PackedFloat32Array()
 
 var _now := 0.0
 ## Person id -> the time they can be hit again.
-var _safe: Dictionary[int, float] = {}
+var _safe: Dictionary = {}  # perf-lint: allow untyped_array passed to a Rust #[func] VarDictionary param (typed fails)
+var _solver: Object = null
+var _reach := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
+
+
+func _init() -> void:
+	if ClassDB.class_exists(NATIVE_CLASS):
+		_solver = ClassDB.instantiate(NATIVE_CLASS)
 
 
 ## The vehicles fast enough to hurt anybody.
@@ -58,42 +72,63 @@ func forget(id: int) -> void:
 
 ## Fills the hit lists and returns how many there are. [param feet] are the people on foot, in the
 ## order of [param ids]; [param delta] is the time since the last step, so a fast hull is swept.
-# hot-script: runs only while a vehicle is over min_speed.
+# hot-script: runs only while a vehicle is over min_speed; the loop over people is GSSimVehicleRunOver.step.
 func step(fast: Array[GSVehicleInstance], ids: PackedInt64Array, feet: PackedVector3Array, delta: float) -> int:
 	hit_ids.clear()
 	hit_vehicles.clear()
 	hit_damage.clear()
+	var solved := native and _solver != null
 	for vehicle: GSVehicleInstance in fast:
 		var body := vehicle.body()
 		if body == null:
 			continue
 		var velocity := body.linear_velocity
 		var inverse := body.global_transform.affine_inverse()
-		var back := inverse.basis * (velocity * -delta)
 		var hull := vehicle.hull()
-		var box := hull.merge(AABB(hull.position + back, hull.size)).grow(radius)
 		var middle := vehicle.hull_centre()
+		var hit: PackedInt32Array
+		if solved:
+			_reach[0] = min_speed
+			_reach[1] = radius
+			_reach[2] = height
+			_reach[3] = roof
+			hit = _solver.call(&"step", inverse, velocity, hull, middle, ids, feet, _safe, _now, delta, cooldown, _reach)  # perf-lint: allow dynamic_call one native call a fast vehicle
+		else:
+			hit = _sweep(inverse, velocity, hull, middle, ids, feet, delta)
 		var weight := clampf(body.mass * 0.001, min_mass_scale, max_mass_scale)
-		for i in feet.size():
-			var id := ids[i]
-			var at := inverse * feet[i]
-			if at.y > hull.end.y - roof or at.y + height < hull.position.y:
-				continue
-			if at.x < box.position.x or at.x > box.end.x or at.z < box.position.z or at.z > box.end.z:
-				continue
-			if _now < _safe.get(id, 0.0):
-				continue
-			# Only what the vehicle is moving towards: its tail does not hit somebody it is leaving.
-			var towards := feet[i] - middle
-			towards.y = 0.0
-			var flat := Vector3(velocity.x, 0.0, velocity.z)
-			if flat.dot(towards) <= 0.0 or flat.length_squared() < min_speed * min_speed:
-				continue
-			_safe[id] = _now + cooldown
-			hit_ids.append(id)
+		var speed := Vector3(velocity.x, 0.0, velocity.z).length()
+		var damage := (speed - min_speed * 0.5) * damage_per_speed * weight
+		for i: int in hit:
+			hit_ids.append(ids[i])
 			hit_vehicles.append(vehicle.instance_id)
-			hit_damage.append((flat.length() - min_speed * 0.5) * damage_per_speed * weight)
+			hit_damage.append(damage)
 	return hit_ids.size()
+
+
+## The indices into [param feet] one vehicle runs over now.
+# native-twin: GSSimVehicleRunOver.step
+func _sweep(inverse: Transform3D, velocity: Vector3, hull: AABB, middle: Vector3, ids: PackedInt64Array, feet: PackedVector3Array, delta: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var back := inverse.basis * (velocity * -delta)
+	var box := hull.merge(AABB(hull.position + back, hull.size)).grow(radius)
+	for i in feet.size():
+		var id := ids[i]
+		var at := inverse * feet[i]
+		if at.y > hull.end.y - roof or at.y + height < hull.position.y:
+			continue
+		if at.x < box.position.x or at.x > box.end.x or at.z < box.position.z or at.z > box.end.z:
+			continue
+		if _now < _safe.get(id, 0.0):
+			continue
+		# Only what the vehicle is moving towards: its tail does not hit somebody it is leaving.
+		var towards := feet[i] - middle
+		towards.y = 0.0
+		var flat := Vector3(velocity.x, 0.0, velocity.z)
+		if flat.dot(towards) <= 0.0 or flat.length_squared() < min_speed * min_speed:
+			continue
+		_safe[id] = _now + cooldown
+		out.append(i)
+	return out
 
 
 ## Moves the clock the cooldowns run on. Every tick, whether or not anything is moving.

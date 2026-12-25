@@ -17,6 +17,8 @@ static var native_step := true
 var vehicle: GSVehicleInstance = null
 
 var _ids: Array[StringName] = []
+## Three per mount, made once: `net_aim_yaw_<i>`, `net_aim_pitch_<i>`, `net_ammo_<i>`.
+var _wire: Array[StringName] = []
 var _seats: Array[StringName] = []
 var _weapons: Array[Dictionary] = []
 var _rows := PackedFloat64Array()
@@ -35,6 +37,7 @@ var _reloading := false
 func setup(p_vehicle: GSVehicleInstance) -> GSResult:
 	vehicle = p_vehicle
 	_ids.clear()
+	_wire.clear()
 	_seats.clear()
 	_weapons.clear()
 	_rows.clear()
@@ -69,6 +72,10 @@ func setup(p_vehicle: GSVehicleInstance) -> GSResult:
 
 func _add(entry: Dictionary) -> void:
 	var weapon: Dictionary = entry.get("weapon", {})
+	var n := _ids.size()
+	_wire.append(StringName("net_aim_yaw_%d" % n))
+	_wire.append(StringName("net_aim_pitch_%d" % n))
+	_wire.append(StringName("net_ammo_%d" % n))
 	_ids.append(StringName(entry["id"]))
 	_seats.append(StringName(entry.get("seat", "")))
 	_weapons.append(weapon)
@@ -228,26 +235,26 @@ func reload(mount_id: StringName) -> bool:
 func specs() -> Array:
 	var out: Array = []
 	for i in _ids.size():
-		out.append({"property": StringName("net_aim_yaw_%d" % i), "type": "UINT", "bits": 12, "interpolated": false})
-		out.append({"property": StringName("net_aim_pitch_%d" % i), "type": "UINT", "bits": 12, "interpolated": false})
-		out.append({"property": StringName("net_ammo_%d" % i), "type": "UINT", "bits": 16, "interpolated": false})
+		out.append({"property": _wire[i * 3], "type": "UINT", "bits": 12, "interpolated": false})
+		out.append({"property": _wire[i * 3 + 1], "type": "UINT", "bits": 12, "interpolated": false})
+		out.append({"property": _wire[i * 3 + 2], "type": "UINT", "bits": 16, "interpolated": false})
 	return out
 
 
 func pull(into: Object) -> void:
 	for i in _ids.size():
-		into.set(StringName("net_aim_yaw_%d" % i), roundi(wrapf(_rows[i * ROW], 0.0, TAU) / TAU * 4096.0) % 4096)
-		into.set(StringName("net_aim_pitch_%d" % i), clampi(roundi((_rows[i * ROW + 1] / PI + 0.5) * 4095.0), 0, 4095))
-		into.set(StringName("net_ammo_%d" % i), clampi(_ammo[i] + 1, 0, 65535))
+		into.set(_wire[i * 3], roundi(wrapf(_rows[i * ROW], 0.0, TAU) / TAU * 4096.0) % 4096)
+		into.set(_wire[i * 3 + 1], clampi(roundi((_rows[i * ROW + 1] / PI + 0.5) * 4095.0), 0, 4095))
+		into.set(_wire[i * 3 + 2], clampi(_ammo[i] + 1, 0, 65535))
 
 
 ## A client's copy of the server's aim and ammunition.
 func apply(from: Object) -> void:
 	for i in _ids.size():
-		var yaw: Variant = from.get(StringName("net_aim_yaw_%d" % i))
+		var yaw: Variant = from.get(_wire[i * 3])
 		if yaw == null:
 			continue
 		_rows[i * ROW] = wrapf(float(yaw) / 4096.0 * TAU, -PI, PI)
-		_rows[i * ROW + 1] = (float(from.get(StringName("net_aim_pitch_%d" % i))) / 4095.0 - 0.5) * PI
-		_ammo[i] = int(from.get(StringName("net_ammo_%d" % i))) - 1
+		_rows[i * ROW + 1] = (float(from.get(_wire[i * 3 + 1])) / 4095.0 - 0.5) * PI
+		_ammo[i] = int(from.get(_wire[i * 3 + 2])) - 1
 	_pose()

@@ -76,3 +76,64 @@ func test_walker() -> void:
 	t._check(asked[0] == 4, "and is asked again soon", str(asked[0]))
 
 	t._done()
+
+
+## The script and gs-sim give the same hits and the same walk, bit for bit. Skipped checks pass without gs-sim.
+func test_people_parity() -> void:
+	t._section("people: script and native agree")
+
+	var spawner: GSVehicleSpawner = t._spawner()
+	var jeep: GSVehicleInstance = spawner.spawn(&"jeep", Vector3(400, 1, 0))
+	var body := jeep.body()
+	body.rotation = Vector3(0.1, 0.7, -0.05)
+	var random := RandomNumberGenerator.new()
+	random.seed = 7
+	var ids := PackedInt64Array()
+	var feet := PackedVector3Array()
+	for i in 400:
+		ids.append(1000 + i)
+		feet.append(body.global_transform * Vector3(random.randf_range(-3, 3), random.randf_range(-3, 3), random.randf_range(-6, 6)))
+	var rows: Array[String] = []
+	var hits := [0]
+	for native in [false, true]:
+		RunOver.native = native
+		var people: RefCounted = RunOver.new()
+		var row := ""
+		random.seed = 11
+		for tick in 40:
+			body.linear_velocity = Vector3(random.randf_range(-30, 30), random.randf_range(-2, 2), random.randf_range(-30, 30))
+			people.advance(0.2)
+			hits[0] += people.step([jeep] as Array[GSVehicleInstance], ids, feet, 0.016)
+			row += var_to_str(people.hit_ids) + var_to_str(people.hit_damage.to_byte_array()) + var_to_str(people.hit_vehicles)
+		rows.append(row)
+	RunOver.native = true
+	t._check(rows[0] == rows[1] and hits[0] > 0, "the same people for the same damage", str(hits[0]))
+
+	var walks: Array[String] = []
+	for native in [false, true]:
+		Walker.native = native
+		var walker: RefCounted = Walker.new()
+		var asked := [0]
+		walker.path = func(from: Vector3, to: Vector3) -> Variant:
+			asked[0] += 1
+			if asked[0] % 5 == 0:
+				return null
+			return PackedVector3Array([from.lerp(to, 0.25), from.lerp(to, 0.6) + Vector3(0, 0.3, 0), to])
+		random.seed = 13
+		var at := Vector3.ZERO
+		var goal := Vector3(12, 0, 9)
+		var row := ""
+		for tick in 600:
+			if tick % 90 == 0:
+				goal = Vector3(random.randf_range(-20, 20), random.randf_range(-1, 1), random.randf_range(-20, 20))
+			var towards: Vector3 = walker.next(3, at, goal, 1.0 / 60.0)
+			at = at.move_toward(towards, 0.2)
+			if tick % 250 == 249:
+				walker.forget(3)
+			row += var_to_str(towards)
+		walks.append(row + str(asked[0]))
+	Walker.native = true
+	t._check(walks[0] == walks[1], "the same corners on the same searches")
+
+	spawner.queue_free()
+	t._done()

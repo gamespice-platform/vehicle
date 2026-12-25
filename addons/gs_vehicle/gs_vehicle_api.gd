@@ -38,5 +38,7 @@ extends RefCounted
 #    host's nav); GSVehicleInstance.hull(), hull_centre(), distance_to(); GSVehiclePads.revision; GSVehicleCrew.path may
 #    answer null for "not this tick".
 # 13: GSVehicleAudio.ammo (recoil per gun) and crew; GSVehicleAnimator.crew plays meta.anim.clips.doors; meta.anim.wake.
-const LEVEL := 13
+# 14: run_over and the walker run on gs-sim where it is in (GSSimVehicleRunOver, GSSimVehicleWalker); `native` off
+#    for the script.
+const LEVEL := 14
 const OLDEST := 1
