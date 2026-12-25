@@ -157,9 +157,11 @@ func observe_ammo(mount_id: StringName, rounds: int) -> void:
 	if rounds >= before:
 		return
 	var kind: StringName = _kinds.get(mount_id, &"")
-	play("fire" if _one_gun else str(kind), str(kind))
+	# A mount with a sound of its own name wins over its kind: a jet's "cannon" is a gun of kind mg.
+	var own := str(mount_id) if _paths.has(str(mount_id)) else str(kind)
+	play("fire" if _one_gun else own, str(kind))
 	if rounds == 0:
-		_one_shot(&"reload_mg" if kind == &"mg" else &"reload_cannon")
+		_one_shot(&"reload_mg" if kind == &"mg" and own != "cannon" else &"reload_cannon")
 
 
 ## The rounds left on [param mount], fed once a frame: a fall is that gun's recoil.
