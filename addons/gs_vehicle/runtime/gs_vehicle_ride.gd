@@ -288,7 +288,7 @@ func find_exit_position(
 	if vehicle == null or not vehicle.is_alive() or seat == null:
 		return GSResult.fail(GSError.CODE_INVALID, "Nothing to get out of.")
 
-	var transform := vehicle.node.global_transform
+	var transform := _level(vehicle.node.global_transform)
 	var space := vehicle.node.get_world_3d().direct_space_state
 
 	if space == null:
@@ -325,6 +325,17 @@ func find_exit_position(
 		"There is no room to get out here.",
 		"%d places tried" % seat.exit_offsets.size()
 	)
+
+
+## Where the exit offsets are measured from: a hull lying on its side or standing on its tail would turn them into
+## the ground or the sky, so a tipped one keeps only its heading.
+# hot-script: runs only when somebody asks to get out, never per tick
+static func _level(hull: Transform3D) -> Transform3D:
+	var right := Vector3(hull.basis.x.x, 0.0, hull.basis.x.z)
+	if hull.basis.y.y > 0.85 or right.length() < 0.1:
+		return hull
+	right = right.normalized()
+	return Transform3D(Basis(right, Vector3.UP, right.cross(Vector3.UP)), hull.origin)
 
 
 ## The RIDs the exit sweep must ignore: the vehicle, and everybody in it.

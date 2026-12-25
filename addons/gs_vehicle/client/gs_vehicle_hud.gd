@@ -10,6 +10,7 @@ extends Control
 ##     "seats": [{"name": "Driver", "rider": "You", "mine": true}],
 ##     "hull_yaw": 0.0, "turret_yaw": 0.3, "view_yaw": 0.3,   # radians; turret absolute
 ##     "speed": 12.0, "altitude": 140.0, "pitch": 0.1, "roll": 0.0, "flies": false,
+##     "optic": false,       # inside a closed hull: frame the view as a sight
 ##     "gun_mark": Vector2(960, 560),   # where the gun points on screen, if not the centre
 ## })
 ## [/codeblock]
@@ -41,6 +42,8 @@ func _draw() -> void:
 	var k := clampf(minf(size.x / 1280.0, size.y / 720.0), 0.5, 3.0)
 	var centre := size * 0.5
 	var kind := str(_state.get("kind", ""))
+	if bool(_state.get("optic", false)):
+		_optic(centre)
 	if not kind.is_empty():
 		_crosshair(centre, kind, k)
 		var mark: Variant = _state.get("gun_mark")
@@ -52,6 +55,24 @@ func _draw() -> void:
 		_indicator(Vector2(centre.x, size.y - 90.0 * k), k)
 	if bool(_state.get("flies", false)):
 		_flight(centre, k)
+
+
+## The inside of a closed hull: everything black but the sight's window.
+func _optic(centre: Vector2) -> void:
+	var half := Vector2(minf(size.x * 0.4, size.y * 0.68), size.y * 0.36)
+	var open := Rect2(centre - half, half * 2.0)
+	var metal := Color(0.015, 0.018, 0.015)
+	draw_rect(Rect2(0.0, 0.0, size.x, open.position.y), metal)
+	draw_rect(Rect2(0.0, open.end.y, size.x, size.y - open.end.y), metal)
+	draw_rect(Rect2(0.0, open.position.y, open.position.x, open.size.y), metal)
+	draw_rect(Rect2(open.end.x, open.position.y, size.x - open.end.x, open.size.y), metal)
+	# Cut corners and a rim, so it reads as a sight and not a letterbox.
+	var cut := half.y * 0.22
+	for x: float in [-1.0, 1.0]:
+		for y: float in [-1.0, 1.0]:
+			var corner := centre + half * Vector2(x, y)
+			draw_colored_polygon(PackedVector2Array([corner, corner - Vector2(x * cut, 0.0), corner - Vector2(0.0, y * cut)]), metal)
+	draw_rect(open, Color(ink, 0.25), false, 2.0)
 
 
 func _crosshair(at: Vector2, kind: String, k: float) -> void:
