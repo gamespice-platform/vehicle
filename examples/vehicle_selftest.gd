@@ -20,7 +20,7 @@ const PadTests := preload("vehicle_selftest_pads.gd")
 const AnimTests := preload("vehicle_selftest_anim.gd")
 const PeopleTests := preload("vehicle_selftest_people.gd")
 
-const CHECKS := 366
+const CHECKS := 372
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
