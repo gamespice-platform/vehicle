@@ -26,7 +26,7 @@ const CHECKS := 364
 ## runtime error inside a section aborts that function and nothing says so; a section that
 ## bailed out early after a failed guard is counted as not finished on purpose. The CHECKS
 ## total is the other half — see docs/testing.md.
-const SECTIONS := 50
+const SECTIONS := 51
 
 
 func _ready() -> void:
@@ -56,6 +56,7 @@ func _run() -> void:
 	_test_chassis()
 	await _test_driving()
 	await _test_brakes()
+	await _test_ride_height()
 	driver_tests.test_driver_steering()
 	driver_tests.test_driver_route()
 	driver_tests.test_driver_stuck()
@@ -636,12 +637,6 @@ func _test_brakes() -> void:
 		"%.2f m against %.2f m" % [heavy, at_60]
 	)
 
-	# Suspension answers mass by itself, up to the engine's force cap: past it a car sits on its hull.
-	var light_up: float = await _settled_height(800.0, Vector3(992, 1.0, -250))
-	var heavy_up: float = await _settled_height(2600.0, Vector3(1008, 1.0, -250))
-	_check(absf(light_up - heavy_up) < 0.05, "a heavy car stands as high on its wheels as a light one",
-		"%.2f m against %.2f m" % [heavy_up, light_up])
-
 	# The brake values on the wheels, which is where the step goes in.
 	var spawner := _spawner()
 	var jeep := spawner.spawn(&"jeep", Vector3(1000, 1.0, -300))
@@ -704,7 +699,19 @@ func _test_brakes() -> void:
 	_done()
 
 
-## Metres a jeep of [param mass] takes to stop from 50 km/h at [param rate] physics ticks.
+## Suspension answers mass by itself, up to the engine's force cap: past it a car sits on its hull.
+func _test_ride_height() -> void:
+	_section("ride height")
+	var ground := _wall(Vector3(1000, -0.5, -150), Vector3(30, 1, 40))
+	var light_up: float = await _settled_height(800.0, Vector3(992, 1.0, -150))
+	var heavy_up: float = await _settled_height(2600.0, Vector3(1008, 1.0, -150))
+	# car.tscn's hull starts 0.1 m over its origin: a car lying on it is at -0.1.
+	_check(absf(light_up - heavy_up) < 0.05 and light_up > 0.0, "a heavy car stands as high on its wheels as a light one",
+		"hulls %.2f m and %.2f m off the ground" % [heavy_up + 0.1, light_up + 0.1])
+	ground.queue_free()
+	_done()
+
+
 func _settled_height(mass: float, at: Vector3) -> float:
 	var spawner := _spawner()
 	var def := _jeep()
@@ -720,6 +727,7 @@ func _settled_height(mass: float, at: Vector3) -> float:
 	return height
 
 
+## Metres a jeep of [param mass] takes to stop from 50 km/h at [param rate] physics ticks.
 func _stopping_distance(mass: float, rate: int, at: Vector3) -> float:
 	Engine.physics_ticks_per_second = rate
 	await get_tree().physics_frame

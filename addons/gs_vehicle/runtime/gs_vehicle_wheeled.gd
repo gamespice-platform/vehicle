@@ -78,6 +78,7 @@ func _setup() -> GSResult:
 		)
 
 	_pick_handbrake_wheels()
+	_strengthen_suspension()
 	_apply_wheel_tunables()
 
 	return GSResult.success(self)
@@ -108,11 +109,16 @@ func _pick_handbrake_wheels() -> void:
 		_handbrake_wheels.append(by_depth[i])
 
 
-func _apply_wheel_tunables() -> void:
-	# The engine's cap is 6000 N a wheel, less than a quarter of a 2.6 t car: it sinks onto its hull.
-	var strongest := maxf(6000.0, tunables.mass * 9.8 * SUSPENSION_LOADS / maxi(_wheels.size(), 1))
+## The engine's cap is 6000 N a wheel, less than a quarter of a 2.6 t car: it sinks onto its hull.
+# hot-script: once a vehicle, when it is set up
+func _strengthen_suspension() -> void:
+	var strongest := maxf(6000.0, tunables.mass * 9.8 * SUSPENSION_LOADS / _wheels.size())
 	for wheel in _wheels:
 		wheel.suspension_max_force = strongest
+
+
+func _apply_wheel_tunables() -> void:
+	for wheel in _wheels:
 		wheel.suspension_travel = tunables.suspension_travel
 		wheel.suspension_stiffness = tunables.suspension_stiffness
 		wheel.damping_compression = tunables.damping_compression
