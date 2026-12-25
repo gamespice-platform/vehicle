@@ -5,6 +5,11 @@ extends RefCounted
 ## swapped for it, on a copy of the material. No `class_name`: preload this by path.
 
 const TIERS: Array[String] = ["low", "medium", "high", "very_high", "ultra"]
+## The tier for each step of the stock `texture_quality` setting (0 to 3): the top step is the
+## sharpest set, so "very_high" is only picked by name.
+const SETTING_TIERS: Array[String] = ["low", "medium", "high", "ultra"]
+const COPY_META := &"gs_vehicle_tier"
+const FOLLOWER := "TextureFollower"
 const SLOTS: Array[StringName] = [
 	&"albedo_texture", &"normal_texture", &"roughness_texture",
 	&"metallic_texture", &"ao_texture", &"emission_texture",
@@ -20,6 +25,28 @@ static func tier(quality: Variant) -> String:
 		return TIERS[clampi(int(quality), 0, TIERS.size() - 1)]
 	var name := str(quality).to_lower().replace(" ", "_").replace("-", "_")
 	return name if TIERS.has(name) else "high"
+
+
+## The tier for a `texture_quality` value: a number is a step of the setting, a string a tier name.
+static func for_setting(value: Variant) -> String:
+	if value is int or value is float:
+		return SETTING_TIERS[clampi(int(value), 0, SETTING_TIERS.size() - 1)]
+	return tier(value)
+
+
+## Dresses [param root] by [param store]'s `texture_quality` (duck-typed `get_value` and
+## `changed`, as gs-settings) now and each time it changes, until the vehicle is freed.
+static func follow(root: Node, def: Object, store: Object) -> void:
+	var value: Variant = store.call(&"get_value", &"texture_quality") if store != null else null
+	apply(root, def, for_setting(value))
+	if root == null or store == null or not store.has_signal(&"changed") or root.has_node(FOLLOWER):
+		return
+	var follower := Follower.new()
+	follower.name = FOLLOWER
+	follower.retier = func(next: Variant) -> void: apply(root, def, next)
+	follower.to_tier = for_setting
+	root.add_child(follower)
+	store.connect(&"changed", follower.on_changed)
 
 
 ## The folder of [param wanted], or of the nearest tier the definition has; "" without any.
@@ -50,8 +77,13 @@ static func apply(root: Node, def: Object, wanted: Variant) -> int:
 			if material == null:
 				continue
 			var copy := _tiered(material, dir)
+			var worn := mesh_node.get_surface_override_material(surface)
 			if copy != null:
 				mesh_node.set_surface_override_material(surface, copy)
+				changed += 1
+			elif worn != null and worn.has_meta(COPY_META):
+				# Back to the tier the model itself references.
+				mesh_node.set_surface_override_material(surface, null)
 				changed += 1
 	return changed
 
@@ -70,6 +102,19 @@ static func _tiered(material: BaseMaterial3D, dir: String) -> BaseMaterial3D:
 			continue
 		if copy == null:
 			copy = material.duplicate() as BaseMaterial3D
+			copy.set_meta(COPY_META, true)
 		copy.set(slot, load(path))
 	_copies[key] = copy
 	return copy
+
+
+## A child of a dressed vehicle: the settings connection goes when the vehicle does.
+class Follower:
+	extends Node
+
+	var retier: Callable
+	var to_tier: Callable
+
+	func on_changed(key: StringName, value: Variant, _why: Variant = null) -> void:
+		if key == &"texture_quality":
+			retier.call(to_tier.call(value))
