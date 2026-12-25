@@ -17,14 +17,15 @@ const DriverTests := preload("vehicle_selftest_driver.gd")
 const NativeTests := preload("vehicle_selftest_native.gd")
 const CraftTests := preload("vehicle_selftest_craft.gd")
 const PadTests := preload("vehicle_selftest_pads.gd")
+const AnimTests := preload("vehicle_selftest_anim.gd")
 
-const CHECKS := 334
+const CHECKS := 342
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
 ## bailed out early after a failed guard is counted as not finished on purpose. The CHECKS
 ## total is the other half — see docs/testing.md.
-const SECTIONS := 46
+const SECTIONS := 47
 
 
 func _ready() -> void:
@@ -75,6 +76,7 @@ func _run() -> void:
 	await _test_breakage()
 	await _test_wreck()
 	await NativeTests.new(self).test_native_parity()
+	await AnimTests.new(self).test_animator()
 	await CraftTests.new(self).test_craft()
 	await _test_deferred_queries()
 	_test_space_query_audit()

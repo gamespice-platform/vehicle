@@ -119,3 +119,29 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 - **No helicopter chassis.** A rotor craft is a `GSVehicleChassis` subclass by path, as mg-smash-copter's is.
 - **No towing, no trailers, no vehicles carrying vehicles.** A joint between two rigid bodies is a physics problem the seats layer has nothing to say about.
 - **No 2D.** Everything here is `Vector3`.
+
+## Animating the model
+
+`client/gs_vehicle_animator.gd` poses a vehicle from how its body moves, so it works the same for a remote mirror. A definition asks for it with `meta.anim`; a headless server gets none.
+
+`GSVehicleAudio.setup` attaches and feeds one, so a host with the audio needs nothing more; its `play("fire")` recoils only a one-gun vehicle, and a host with more calls `ammo` per gun. Never fed, a vehicle counts as occupied while it moves.
+
+```gdscript
+var animator := Animator.attach(vehicle_node, def)  # null without meta.anim
+animator.feed(occupied)       # someone aboard (the side stand)
+animator.ammo(&"cannon", n)   # a fall in rounds recoils that gun; fire(mount) does it directly
+```
+
+| `meta.anim` key | Meaning |
+|---|---|
+| `wheelbase`, `half_track`, `max_steer_deg` | the steer angle worked out from the yaw rate |
+| `parts` | `{path, ops: [["move"\|"turn", source, gain, axis]]}` |
+| `rays` | `{path, radius, travel}`: suspension travel of each wheel |
+| `tracks` | `{path, source, gain, axis}`: UV scroll |
+| `flames` | `{path, radius, length}`: afterburner at a marker |
+| `guns` | mount ids in `recoil0..3` order |
+| `clips` | `{player, gear: [down, up], canopy: [open, close], stand: [down, up]}` |
+| `gear_height`, `gear_speed` | the gear comes up above both |
+
+Sources: `dist_l dist_r steer pitch roll yaw burn free_l free_r free_steer recoil0..recoil3 sus0..`. The `free_` ones stay 0 while a `VehicleBody3D` simulates, which turns its own wheels.
+

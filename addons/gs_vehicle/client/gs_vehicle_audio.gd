@@ -6,11 +6,15 @@ extends Node3D
 ## No `class_name`: preload this by path.
 
 const SHOTS := 4
+const Animator := preload("gs_vehicle_animator.gd")
 
 ## Speed, metres per second, at which the engine sounds flat out.
 var top_speed := 22.0
 var bus := &"Master"
 
+var _animator: Animator = null
+## A shot names no mount here, so only a one-gun vehicle recoils from [method play].
+var _one_gun := false
 var _paths: Dictionary = {}
 var _idle: AudioStreamPlayer3D = null
 var _load: AudioStreamPlayer3D = null
@@ -25,10 +29,16 @@ func setup(def: Object) -> void:
 	top_speed = maxf(float(_paths.get("top_speed_mps", top_speed)), 1.0)
 	_idle = _loop("engine_idle")
 	_load = _loop("engine_load")
+	if def != null:
+		_animator = Animator.attach(get_parent() as Node3D, def) as Animator
+		var mounts: Array = def.meta.get("mounts", [])
+		_one_gun = mounts.size() == 1
 
 
 ## Once a drawn frame. [param running] false (nobody driving, or wrecked) stops the engine.
 func update(speed: float, throttle: float, running: bool, delta: float) -> void:
+	if _animator != null:
+		_animator.feed(running)
 	var want := maxf(absf(speed) / top_speed, absf(throttle) * 0.6) if running else 0.0
 	_rev = move_toward(_rev, clampf(want, 0.0, 1.0), delta * 1.5)
 	_drive(_idle, running, 1.0 - _rev * 0.8, 0.9 + _rev * 0.4)
@@ -37,6 +47,8 @@ func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 
 ## Plays [code]meta.audio[key][/code] once, or [param fallback] when there is none.
 func play(key: String, fallback: String = "") -> void:
+	if _animator != null and _one_gun and key == "fire":
+		_animator.fire()
 	var stream := _stream(key if _paths.has(key) else fallback)
 	if stream == null:
 		return

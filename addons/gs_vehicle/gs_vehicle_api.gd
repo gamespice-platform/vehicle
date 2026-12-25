@@ -32,5 +32,7 @@ extends RefCounted
 # 9: client/ (GSVehicleCamera, GSVehicleHud, GSVehicleAudio, GSVehicleTextures) and
 #    crew/GSVehicleCrew, loaded by path by a host.
 # 10: GSVehiclePads.teams_on (no team rule while no sides are in play).
-const LEVEL := 10
+# 11: client/gs_vehicle_animator.gd poses a vehicle's model from def.meta.anim (GSSimVehicleAnim, GameSpice Sim 90, or its
+#     script twin); GSVehicleAudio attaches one.
+const LEVEL := 11
 const OLDEST := 1
