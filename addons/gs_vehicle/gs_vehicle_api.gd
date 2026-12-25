@@ -40,5 +40,7 @@ extends RefCounted
 # 13: GSVehicleAudio.ammo (recoil per gun) and crew; GSVehicleAnimator.crew plays meta.anim.clips.doors; meta.anim.wake.
 # 14: run_over and the walker run on gs-sim where it is in (GSSimVehicleRunOver, GSSimVehicleWalker); `native` off
 #    for the script.
-const LEVEL := 14
+# 15: GSVehicleAudio plays the whole vehicle (set_ground, set_interior, set_occupants, set_health, observe_ammo,
+#     stream_of, played; SFX bus); GSVehicleExplosion.spawn takes a sound.
+const LEVEL := 15
 const OLDEST := 1

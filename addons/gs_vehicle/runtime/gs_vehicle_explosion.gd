@@ -9,8 +9,9 @@ const LIFETIME := 9.0
 
 
 ## Puts an explosion at [param at] under [param parent] and returns it. [param power] 1 is a
-## truck; 2 is twice the size.
-static func spawn(parent: Node, at: Vector3, power: float = 1.0) -> GSVehicleExplosion:
+## truck; 2 is twice the size. [param sound] is heard from the same place, on the SFX bus when there is one, and
+## outlives the wreck's own node; null is silent.
+static func spawn(parent: Node, at: Vector3, power: float = 1.0, sound: AudioStream = null) -> GSVehicleExplosion:
 	if parent == null or not parent.is_inside_tree():
 		return null
 
@@ -19,7 +20,22 @@ static func spawn(parent: Node, at: Vector3, power: float = 1.0) -> GSVehicleExp
 	parent.add_child(boom)
 	boom.global_position = at
 	boom._build(maxf(power, 0.1))
+	if sound != null:
+		boom._bang(sound)
 	return boom
+
+
+func _bang(sound: AudioStream) -> void:
+	var player := AudioStreamPlayer3D.new()
+	player.name = "Bang"
+	player.stream = sound
+	if AudioServer.get_bus_index(&"SFX") >= 0:
+		player.bus = &"SFX"
+	player.unit_size = 60.0
+	player.max_distance = 1500.0
+	player.volume_db = 4.0
+	add_child(player)
+	player.play()
 
 
 func _build(power: float) -> void:
