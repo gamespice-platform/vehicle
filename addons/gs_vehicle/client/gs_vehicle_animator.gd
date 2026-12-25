@@ -45,6 +45,12 @@ var _player_on: PackedStringArray = []
 var _player_off: PackedStringArray = []
 var _guns: PackedStringArray = []
 var _rounds: Dictionary[StringName, int] = {}
+## Seat id to the AnimationPlayer and clip of its door; who was in each at the last [method crew].
+var _doors: Dictionary[StringName, Array] = {}
+var _crew: Dictionary = {}
+var _crew_seen := false
+var _wake: CPUParticles3D = null
+var _wake_from := Vector3.INF
 
 
 ## Adds an animator under [param vehicle_node] when its definition asks for one and there is a screen to draw on.
@@ -80,6 +86,22 @@ func ammo(mount: StringName, rounds: int) -> void:
 	if rounds < _rounds.get(mount, rounds):
 		fire(mount)
 	_rounds[mount] = rounds
+
+
+## Who sits where, seat id to rider. A seat that gained or lost its rider opens and shuts its
+## door ([code]meta.anim.clips.doors[/code]); the first call only says who is already aboard.
+# hot-script: one Dictionary compare a frame; AnimationPlayer calls only when a seat changes
+func crew(occupants: Dictionary) -> void:
+	if _doors.is_empty() or (_crew_seen and occupants == _crew):
+		return
+	if _crew_seen:
+		for seat: StringName in _doors:
+			if occupants.get(seat) != _crew.get(seat):
+				var player: AnimationPlayer = _doors[seat][0]
+				player.stop()
+				player.play(_doors[seat][1])
+	_crew = occupants.duplicate()
+	_crew_seen = true
 
 
 ## Where the vehicle is over the world is asked from the physics tick alone.
@@ -170,6 +192,7 @@ func _build() -> bool:
 		marker.add_child(node)
 		_row(ops, targets.size(), "scale", "burn", 1.0, Vector3(0, 0, 1))
 		targets.append(node)
+	_add_wake(anim.get("wake", {}))
 	_guns = PackedStringArray(anim.get("guns", []))
 	_build_clips(anim.get("clips", {}))
 
@@ -219,6 +242,72 @@ func _own_material(node: Node) -> BaseMaterial3D:
 	return copy
 
 
+## Foam left on the water behind `meta.anim.wake` = {path, min_speed, width, height} while the
+## hull makes way. A 10 Hz timer switches it, so nothing is added to the frame.
+func _add_wake(wake: Dictionary) -> void:
+	var stern := _body.get_node_or_null(NodePath(String(wake.get("path", "")))) as Node3D if not wake.is_empty() else null
+	if stern == null:
+		return
+	var width := float(wake.get("width", 2.0))
+	var foam := StandardMaterial3D.new()
+	foam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam.vertex_color_use_as_albedo = true
+	var soft := Gradient.new()
+	soft.set_color(0, Color(1, 1, 1, 1))
+	soft.set_color(1, Color(1, 1, 1, 0))
+	var dot := GradientTexture2D.new()
+	dot.gradient = soft
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(0.5, 0.5)
+	dot.fill_to = Vector2(0.5, 0.0)
+	foam.albedo_texture = dot
+	var patch := PlaneMesh.new()
+	patch.size = Vector2.ONE
+	patch.material = foam
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.9, 0.95, 1.0, 0.7))
+	fade.set_color(1, Color(0.9, 0.95, 1.0, 0.0))
+	var spread := Curve.new()
+	spread.add_point(Vector2(0.0, 0.35))
+	spread.add_point(Vector2(1.0, 1.0))
+	_wake = CPUParticles3D.new()
+	_wake.name = "Wake"
+	_wake.mesh = patch
+	_wake.local_coords = false
+	_wake.emitting = false
+	_wake.amount = 90
+	_wake.lifetime = 3.0
+	_wake.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_wake.emission_box_extents = Vector3(width * 0.4, 0.0, 0.3)
+	_wake.gravity = Vector3.ZERO
+	_wake.direction = Vector3(1, 0, 0)
+	_wake.spread = 180.0
+	_wake.flatness = 1.0
+	_wake.initial_velocity_min = 0.1
+	_wake.initial_velocity_max = 0.6
+	_wake.scale_amount_min = width * 0.7
+	_wake.scale_amount_max = width * 1.3
+	_wake.scale_amount_curve = spread
+	_wake.color_ramp = fade
+	_wake.position.y = float(wake.get("height", 0.1))
+	stern.add_child(_wake)
+	var clock := Timer.new()
+	clock.wait_time = 0.1
+	clock.autostart = true
+	clock.timeout.connect(_wake_tick.bind(float(wake.get("min_speed", 2.0))))
+	add_child(clock)
+
+
+# hot-script: a 10 Hz timer, one flag write
+func _wake_tick(min_speed: float) -> void:
+	var at := _body.global_position
+	var made := Vector2(at.x - _wake_from.x, at.z - _wake_from.z).length() if _wake_from.is_finite() else 0.0
+	_wake_from = at
+	# A teleport (a respawn) is not way made.
+	_wake.emitting = made > min_speed * 0.1 and made < 10.0
+
+
 ## A cone of light pointing back along +Z from its marker.
 func _flame(radius: float, length: float) -> Node3D:
 	var cone := CylinderMesh.new()
@@ -256,14 +345,24 @@ func _build_clips(clips: Dictionary) -> void:
 		var pair: Array = clips.get(group[0], [])
 		if pair.size() != 2 or root == null:
 			continue
-		var player := AnimationPlayer.new()
-		add_child(player)
-		player.root_node = player.get_path_to(root)
-		player.add_animation_library(&"", source.get_animation_library(&""))
+		var player := _clip_player(source, root)
 		_players.append(player)
 		_player_bits.append(group[1])
 		_player_on.append(pair[0])
 		_player_off.append(pair[1])
+	var doors: Dictionary = clips.get("doors", {})
+	for seat: String in doors:
+		if root != null and source.has_animation(StringName(doors[seat])):
+			_doors[StringName(seat)] = [_clip_player(source, root), StringName(doors[seat])]
+
+
+## A player of its own for one group, so two doors, or a door and the gear, move at once.
+func _clip_player(source: AnimationPlayer, root: Node) -> AnimationPlayer:
+	var player := AnimationPlayer.new()
+	add_child(player)
+	player.root_node = player.get_path_to(root)
+	player.add_animation_library(&"", source.get_animation_library(&""))
+	return player
 
 
 # hot-script: AnimationPlayer calls, only when a clip flag flips

@@ -13,7 +13,8 @@ var top_speed := 22.0
 var bus := &"Master"
 
 var _animator: Animator = null
-## A shot names no mount here, so only a one-gun vehicle recoils from [method play].
+## A shot names no mount in [method play], so only a one-gun vehicle recoils from it. A host
+## with more says which gun through [method ammo].
 var _one_gun := false
 var _paths: Dictionary = {}
 var _idle: AudioStreamPlayer3D = null
@@ -43,6 +44,19 @@ func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	_rev = move_toward(_rev, clampf(want, 0.0, 1.0), delta * 1.5)
 	_drive(_idle, running, 1.0 - _rev * 0.8, 0.9 + _rev * 0.4)
 	_drive(_load, running and _load != null, _rev, 0.75 + _rev * 0.75)
+
+
+## The rounds left on [param mount], fed once a frame: a fall is that gun's recoil.
+func ammo(mount: StringName, rounds: int) -> void:
+	if _animator != null:
+		_one_gun = false
+		_animator.ammo(mount, rounds)
+
+
+## Who sits where (seat id to rider), fed once a frame: a change moves that seat's door.
+func crew(occupants: Dictionary) -> void:
+	if _animator != null:
+		_animator.crew(occupants)
 
 
 ## Plays [code]meta.audio[key][/code] once, or [param fallback] when there is none.

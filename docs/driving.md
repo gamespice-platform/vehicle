@@ -126,12 +126,13 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 
 `client/gs_vehicle_animator.gd` poses a vehicle from how its body moves, so it works the same for a remote mirror. A definition asks for it with `meta.anim`; a headless server gets none.
 
-`GSVehicleAudio.setup` attaches and feeds one, so a host with the audio needs nothing more; its `play("fire")` recoils only a one-gun vehicle, and a host with more calls `ammo` per gun. Never fed, a vehicle counts as occupied while it moves.
+`GSVehicleAudio.setup` attaches and feeds one, so a host with the audio needs nothing more; its `play("fire")` recoils only a one-gun vehicle, and a host with more calls `GSVehicleAudio.ammo(gun, rounds)` per gun. It also passes `GSVehicleAudio.crew(vehicle.occupants)` each frame for the doors. Never fed, a vehicle counts as occupied while it moves.
 
 ```gdscript
 var animator := Animator.attach(vehicle_node, def)  # null without meta.anim
 animator.feed(occupied)       # someone aboard (the side stand)
 animator.ammo(&"cannon", n)   # a fall in rounds recoils that gun; fire(mount) does it directly
+animator.crew(occupants)      # a seat that gains or loses its rider swings its door
 ```
 
 | `meta.anim` key | Meaning |
@@ -142,7 +143,8 @@ animator.ammo(&"cannon", n)   # a fall in rounds recoils that gun; fire(mount) d
 | `tracks` | `{path, source, gain, axis}`: UV scroll |
 | `flames` | `{path, radius, length}`: afterburner at a marker |
 | `guns` | mount ids in `recoil0..3` order |
-| `clips` | `{player, gear: [down, up], canopy: [open, close], stand: [down, up]}` |
+| `clips` | `{player, gear: [down, up], canopy: [open, close], stand: [down, up], doors: {seat_id: clip}}`; a door clip opens and shuts |
+| `wake` | `{path, min_speed, width, height}`; foam on the water behind that node while the hull makes way (boats) |
 | `gear_height`, `gear_speed` | the gear comes up above both |
 
 Sources: `dist_l dist_r steer pitch roll yaw burn free_l free_r free_steer recoil0..recoil3 sus0..`. The `free_` ones stay 0 while a `VehicleBody3D` simulates, which turns its own wheels.

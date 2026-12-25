@@ -37,5 +37,6 @@ extends RefCounted
 # 12: runtime/gs_vehicle_run_over.gd (who a moving vehicle hit), crew/gs_vehicle_walker.gd (bots walk to a vehicle by the
 #    host's nav); GSVehicleInstance.hull(), hull_centre(), distance_to(); GSVehiclePads.revision; GSVehicleCrew.path may
 #    answer null for "not this tick".
-const LEVEL := 12
+# 13: GSVehicleAudio.ammo (recoil per gun) and crew; GSVehicleAnimator.crew plays meta.anim.clips.doors; meta.anim.wake.
+const LEVEL := 13
 const OLDEST := 1
