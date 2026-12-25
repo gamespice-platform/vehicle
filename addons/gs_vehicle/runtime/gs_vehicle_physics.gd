@@ -72,13 +72,17 @@ static func _load(input: PackedFloat64Array, at: int, point_v: Vector3, normal: 
 ## Along and across a tyre's heading: a push, a servo toward [param target] and a brake, inside the friction ellipse.
 ## The brake and the sideways grip also carry the wheel's share of the weight down a slope, or a parked one creeps.
 static func _tyre(point_v: Vector3, normal: Vector3, heading: Vector3, load_n: float, mu_long: float, mu_lat: float,
-		target: float, servo: float, push: float, brake: float, share: float, dt: float, g: float) -> Array[Vector3]:
+		target: float, servo: float, push: float, brake: float, share: float, dt: float, g: float,
+		tracks: bool = false) -> Array[Vector3]:
 	var along := (heading - normal * float(heading.dot(normal))).normalized()
 	var across := along.cross(normal)
 	var u := float(point_v.dot(along))
 	var v := float(point_v.dot(across))
 	var fx := push + clampf((target - u) * share / dt * 0.25, -servo, servo) + clampf(-u * share / dt * 0.5 + share * g * float(along.y), -brake, brake)
 	var fy := -v * share / dt * 0.5 + share * g * float(across.y)
+	# A skidding track scrubs far past its grip: capped first, so the demand cannot eat the drive that turns it.
+	if tracks:
+		fy = clampf(fy, -mu_lat * load_n, mu_lat * load_n)
 	var ex := fx / maxf(mu_long * load_n, 0.001)
 	var ey := fy / maxf(mu_lat * load_n, 0.001)
 	var over := sqrt(ex * ex + ey * ey)
@@ -159,13 +163,13 @@ static func tracked(input: PackedFloat64Array) -> PackedFloat64Array:
 			brake = input[p + 4] / float(maxi(left + right, 1))
 		else:
 			brake = 0.15 * mass * g / float(maxi(left + right, 1))
-		var tyre := _tyre(point_v, normal, forward, load_n, input[p + 8], input[p + 9], target, servo, 0.0, brake, share, dt, g)
+		var tyre := _tyre(point_v, normal, forward, load_n, input[p + 8], input[p + 9], target, servo, 0.0, brake, share, dt, g, true)
 		_force(out, normal * load_n + tyre[0] + tyre[1], point - origin)
 	return out
 
 
 ## Params: engine force now, brake force, steering (rad, right positive), wheelbase, ray length, sag, grip, wheelie
-## angle, most lean, air pitch rate, centre of mass to rear wheel. Side: 1 front wheel, -1 rear.
+## angle, most lean, air pitch rate, centre of mass to rear wheel (unused). Side: 1 front wheel, -1 rear.
 static func bike(input: PackedFloat64Array) -> PackedFloat64Array:
 	var out := _out()
 	var p := PARAMS
@@ -189,6 +193,7 @@ static func bike(input: PackedFloat64Array) -> PackedFloat64Array:
 	var rear := false
 	var ground := WORLD_UP
 	var tipping := 0.0
+	var pitching := 0.0
 	for i in n:
 		var at := ROWS + i * ROW
 		if input[at + 3] == 0.0:
@@ -211,6 +216,7 @@ static func bike(input: PackedFloat64Array) -> PackedFloat64Array:
 		# Cornering force at the centre of mass' height, so only the lean below rolls the machine.
 		_force(out, tyre[1], arm - up * float((point - com).dot(up)))
 		tipping += float((point - com).cross(push).dot(forward))
+		pitching += float((point - com).cross(push).dot(rightward))
 	var inertia := _vec(input, INERTIA)
 	var u := float(v.dot(forward))
 	var roll := atan2(-rightward.y, up.y)
@@ -231,9 +237,10 @@ static func bike(input: PackedFloat64Array) -> PackedFloat64Array:
 		torque += forward * (float(inertia.z) * level)
 		var air := float(inertia.x) * 4.0 * (input[PITCH] * input[p + 9] - float(w.dot(rightward)))
 		torque += rightward * air
+	# The ground's own pitching moment is taken out, so a wheelie holds its angle instead of flipping over.
 	if input[STUNT] != 0.0 and rear:
 		var nose := asin(clampf(float(forward.dot(ground)), -1.0, 1.0))
-		var lift := float(inertia.x) * (30.0 * (input[p + 7] - nose) - 10.0 * float(w.dot(rightward))) + mass * g * input[p + 10] * cos(nose)
+		var lift := float(inertia.x) * (30.0 * (input[p + 7] - nose) - 10.0 * float(w.dot(rightward))) - pitching
 		torque += rightward * (lift * clampf(absf(u) / 3.0, 0.0, 1.0))
 	_torque(out, torque)
 	return out
