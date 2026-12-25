@@ -21,8 +21,8 @@ const FALLOFF: Dictionary[StringName, Vector3] = {
 	&"tracks": Vector3(9.0, 200.0, -2.0), &"tyres_road": Vector3(6.0, 120.0, -6.0),
 	&"tyres_dirt": Vector3(6.0, 120.0, -5.0), &"water": Vector3(8.0, 160.0, -4.0),
 	&"afterburner": Vector3(40.0, 1500.0, 0.0), &"flyby": Vector3(40.0, 1200.0, 2.0),
-	&"cannon": Vector3(40.0, 1200.0, 4.0), &"missile": Vector3(30.0, 900.0, 2.0),
-	&"mg": Vector3(20.0, 600.0, 0.0), &"horn": Vector3(20.0, 500.0, 0.0),
+	&"cannon": Vector3(40.0, 1200.0, 4.0), &"missile": Vector3(30.0, 900.0, -4.0),
+	&"mg": Vector3(20.0, 600.0, -9.0), &"horn": Vector3(20.0, 500.0, 0.0),
 	&"start": Vector3(10.0, 250.0, 0.0), &"stop": Vector3(10.0, 250.0, -2.0),
 	&"damage": Vector3(12.0, 250.0, 0.0), &"splash": Vector3(10.0, 200.0, 0.0),
 }
@@ -277,6 +277,8 @@ func _player(stream: AudioStream) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.stream = stream
 	player.bus = CAB_BUS if _interior else bus
+	# Never louder than the file: a listener inside [member AudioStreamPlayer3D.unit_size] is otherwise given +3 dB.
+	player.max_db = 0.0
 	add_child(player)
 	return player
 
