@@ -39,6 +39,10 @@ var spawner: GSVehicleSpawner = null
 ## Callable(rider_id: StringName) -> String: the rider's team. Unset lets anyone in.
 var team_of: Callable = Callable()
 
+## Callable() -> bool: whether sides are in play. False (a free-for-all) lets anyone into any
+## pad's vehicle and puts no team on new ones. Unset means they are.
+var teams_on: Callable = Callable()
+
 var enabled := false
 
 ## Pad id -> {pad, vehicle (instance id, 0 = none), wait, away}.
@@ -83,7 +87,7 @@ func apply(list: Array) -> void:
 
 		var vehicle := _vehicle(state)
 		if vehicle != null:
-			vehicle.meta[&"team"] = pad["team"]
+			vehicle.meta[&"team"] = _side(pad)
 
 		next[id] = state
 
@@ -134,10 +138,21 @@ func vehicle_of(pad_id: String) -> GSVehicleInstance:
 func refusal(rider_id: StringName, vehicle: GSVehicleInstance) -> String:
 	var team := str(vehicle.meta.get(&"team", ""))
 
-	if not team.is_empty() and team_of.is_valid() and str(team_of.call(rider_id)) != team:
+	if not team.is_empty() and _sides() and team_of.is_valid() and str(team_of.call(rider_id)) != team:
 		return "That vehicle belongs to the other team."
 
 	return str(_next_check.call(rider_id, vehicle)) if _next_check.is_valid() else ""
+
+
+# hot-script: asked when somebody gets in or a pad changes, never per tick
+func _sides() -> bool:
+	return not teams_on.is_valid() or bool(teams_on.call())
+
+
+## The team [param pad]'s vehicle is kept for now.
+# hot-script: a few map pads on a change or a refill, never per tick
+func _side(pad: Dictionary) -> String:
+	return pad["team"] if _sides() else ""
 
 
 ## One look at every pad, [param delta] seconds after the last. The timer calls it.
@@ -350,7 +365,7 @@ func _fill(state: Dictionary) -> void:
 		state["wait"] = maxf(pad["respawn_sec"], 5.0)
 		return
 
-	vehicle.meta[&"team"] = pad["team"]
+	vehicle.meta[&"team"] = _side(pad)
 	state["vehicle"] = vehicle.instance_id
 	state["away"] = 0.0
 

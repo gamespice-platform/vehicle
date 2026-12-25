@@ -156,6 +156,9 @@ func _put_back(pads: Node, spawner: GSVehicleSpawner) -> void:
 	pads.team_of = func(_rider: StringName) -> String: return "blue"
 	pads.vehicle_of("b").meta[&"team"] = "red"
 	t._check(not spawner.ride.enter(pads.vehicle_of("b"), &"bob").ok, "pads put back in the tree still hold the team rule")
+	pads.teams_on = func() -> bool: return false
+	t._check(pads.refusal(&"bob", pads.vehicle_of("b")).is_empty(), "with no sides in play a team pad refuses nobody")
+	pads.teams_on = Callable()
 	pads.vehicle_of("b").meta[&"team"] = ""
 	spawner.ride.enter(pads.vehicle_of("b"), &"bob")
 	pads.apply([])

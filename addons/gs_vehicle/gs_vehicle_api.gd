@@ -31,5 +31,6 @@ extends RefCounted
 #    under braking, a fallen bike and a capsized boat come back up, an empty jet idles; GSVehicleNetSync.SPEED_BITS is 12.
 # 9: client/ (GSVehicleCamera, GSVehicleHud, GSVehicleAudio, GSVehicleTextures) and
 #    crew/GSVehicleCrew, loaded by path by a host.
-const LEVEL := 9
+# 10: GSVehiclePads.teams_on (no team rule while no sides are in play).
+const LEVEL := 10
 const OLDEST := 1
