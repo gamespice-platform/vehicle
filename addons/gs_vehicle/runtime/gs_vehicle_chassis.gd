@@ -73,7 +73,7 @@ func apply_body() -> void:
 		# rigid body's default centre of mass is its origin, which on a vehicle scene is
 		# usually at the axle line or above it.
 		rigid.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-		rigid.center_of_mass = Vector3(0.0, -tunables.centre_of_mass_drop, 0.0)
+		rigid.center_of_mass = _body_box(rigid).get_center() + Vector3(0.0, -tunables.centre_of_mass_drop, 0.0)
 
 
 ## Half the size of the body's collision shape, which mounts and hull points come from.

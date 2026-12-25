@@ -300,12 +300,16 @@ func _test_step() -> void:
 	for kind: String in ["tracked", "bike", "boat", "jet"]:
 		var ends: Array[Transform3D] = []
 		var stepped := false
+		var whole := false
+		var states: Array[PackedFloat64Array] = []
 		for native: bool in [true, false]:
 			Craft.native_solve = native
 			var numbers := {"water_level": 0.0} if kind == "boat" else {}
 			var vehicle := _make(kind, Vector3(5000 if kind == "boat" else 3985, 0.6, 60), tuning, numbers)
 			stepped = stepped or vehicle.chassis.get("_stepper") != null
 			await _drive(vehicle, GSVehicleCommand.make(0.8, 0.3, 0.0), 90)
+			whole = whole or vehicle.chassis.get("_whole") == true
+			states.append((vehicle.chassis.get("_state") as PackedFloat64Array).duplicate())
 			ends.append(vehicle.body().global_transform)
 			_spawner.remove(vehicle.instance_id)
 			await t.get_tree().physics_frame
@@ -313,6 +317,8 @@ func _test_step() -> void:
 		var apart := ends[0].origin.distance_to(ends[1].origin)
 		t._check(apart < 0.001, "a %s ends in the same place" % kind, "%.6f m apart after 90 ticks, native %s" % [apart, stepped])
 		t._check(stepped or not ClassDB.class_exists(Craft.NATIVE_CLASS), "and its tick ran in Rust when that is loaded")
+		var has_tick := ClassDB.class_has_method(Craft.NATIVE_CLASS, &"tick") if ClassDB.class_exists(Craft.NATIVE_CLASS) else false
+		t._check(whole == has_tick and states[0] == states[1], "as one call, with the same state", "whole %s, %s / %s" % [whole, states[0], states[1]])
 
 	var def := GSVehicleDef.make(&"craft_override", t.SKIFF)
 	def.kind = GSVehicleDef.Kind.CUSTOM
@@ -324,6 +330,39 @@ func _test_step() -> void:
 	await _drive(own, GSVehicleCommand.make(1.0, 0.0, 0.0), 10)
 	t._check(int(own.chassis.get("solved")) == 10 and own.chassis.get("_stepper") == null, "a game's own solve runs with GameSpice Sim on")
 	_spawner.remove(own.instance_id)
+
+	def = GSVehicleDef.make(&"craft_params_override", t.SKIFF)
+	def.kind = GSVehicleDef.Kind.CUSTOM
+	def.chassis_script_path = "res://fixtures/craft_params_override.gd"
+	def.seats = [GSVehicleSeat.make(&"driver", true)]
+	def.tunables = GSVehicleTunables.new()
+	_spawner.catalogue.add(def)
+	own = _spawner.spawn(def.id, Vector3(3985, 0.6, 60))
+	await _drive(own, GSVehicleCommand.make(1.0, 0.0, 0.0), 10)
+	t._check(int(own.chassis.get("asked")) == 10 and own.chassis.get("_whole") == false, "and its own numbers are asked every tick")
+	var body := own.body()
+	var before := body.inertia
+	body.mass *= 2.0
+	await _drive(own, GSVehicleCommand.make(1.0, 0.0, 0.0), 1)
+	t._check(body.inertia.is_equal_approx(before * 2.0), "the inertia follows the mass", "%s from %s" % [body.inertia, before])
+	_spawner.remove(own.instance_id)
+
+	var heavy := _make("tracked", Vector3(3985, 0.6, 60), {"mass": 400.0})
+	await _drive(heavy, GSVehicleCommand.make(0.0, 0.0, 0.0), 2)
+	body = heavy.body()
+	before = body.inertia
+	body.mass *= 0.5
+	await _drive(heavy, GSVehicleCommand.make(0.0, 0.0, 0.0), 1)
+	t._check(body.inertia.is_equal_approx(before * 0.5), "on the one call too", "%s from %s" % [body.inertia, before])
+	var shape: CollisionShape3D = null
+	for child in body.get_children():
+		if child is CollisionShape3D:
+			shape = child
+	shape.position.y += 0.5
+	heavy.chassis.tunables.centre_of_mass_drop = 0.2
+	heavy.chassis.apply_body()
+	t._check(is_equal_approx(body.center_of_mass.y, shape.position.y - 0.2), "the centre of mass drops from the shape's middle", str(body.center_of_mass))
+	_spawner.remove(heavy.instance_id)
 	t._done()
 
 
@@ -354,5 +393,38 @@ func _test_mounts() -> void:
 	for i in 61:
 		mounts.step(TICK)
 	t._check(mounts.ammo(&"main") == 2, "and the reload fills it")
+
+	var turret := Node3D.new()
+	turret.name = "Turret"
+	turret.rotation.y = 0.25
+	tank.node.add_child(turret)
+	tank.def.meta["mounts"] = [{"id": "gun", "seat": "driver", "yaw_path": "Turret", "pitch_path": "Turret",
+		"weapon": {"rof_rpm": 1000.0, "magazine": 4, "reload_s": 0.5}}]
+	var runs: Array[Array] = []
+	for native: bool in [true, false]:
+		Mounts.native_step = native
+		turret.rotation = Vector3(0.0, 0.25, 0.0)
+		var gun := Mounts.new()
+		gun.setup(tank)
+		gun.set_aim(&"driver", -2.0, 0.3)
+		var run: Array = []
+		for i in 200:
+			gun.step(TICK)
+			run.append_array([gun.try_fire(&"gun").is_empty(), gun.ammo(&"gun"), turret.rotation])
+		runs.append(run)
+	Mounts.native_step = true
+	t._check(runs[0] == runs[1], "the native mounts step turns, fires and reloads as the script's does")
+
+	var fast: Array = [{"id": "fast", "seat": "driver", "weapon": {"rof_rpm": 1000.0}}]
+	tank.def.meta["mounts"] = fast
+	var quick := Mounts.new()
+	quick.setup(tank)
+	var shots := 0
+	var ticks := 600
+	for i in ticks:
+		quick.step(TICK)
+		shots += 0 if quick.try_fire(&"fast").is_empty() else 1
+	var due := ticks * TICK * 1000.0 / 60.0
+	t._check(absf(shots - due) <= 1.5, "a held trigger fires at the weapon's rate, not the tick's", "%d shots, %.1f due" % [shots, due])
 	_spawner.remove(tank.instance_id)
 	t._done()

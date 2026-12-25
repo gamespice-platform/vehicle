@@ -18,7 +18,7 @@ const NativeTests := preload("vehicle_selftest_native.gd")
 const CraftTests := preload("vehicle_selftest_craft.gd")
 const PadTests := preload("vehicle_selftest_pads.gd")
 
-const CHECKS := 321
+const CHECKS := 331
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that

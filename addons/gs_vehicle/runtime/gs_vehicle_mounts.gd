@@ -26,6 +26,9 @@ var _pitch_nodes: Array[Node3D] = []
 var _muzzles: Array[Node3D] = []
 var _rest := PackedVector2Array()
 var _native: RefCounted = null
+## Whether Rust turns the nodes too: it has the method and no subclass poses its own way.
+var _pose_native := false
+var _reloading := false
 
 
 ## The mounts of [param p_vehicle]; a definition with none gives an empty set.
@@ -46,6 +49,9 @@ func setup(p_vehicle: GSVehicleInstance) -> GSResult:
 
 	if ClassDB.class_exists(NATIVE_CLASS):
 		_native = ClassDB.instantiate(NATIVE_CLASS)
+		_pose_native = _native.has_method(&"mounts_step") and not GSNativeHooks.overridden(
+			self, load("res://addons/gs_vehicle/runtime/gs_vehicle_mounts.gd"), ["_pose"], "vehicle mounts"
+		)
 
 	var listed: Variant = vehicle.def.meta.get("mounts", [])
 	if not (listed is Array):
@@ -111,14 +117,29 @@ func aim(mount_id: StringName) -> Vector2:
 func step(delta: float) -> void:
 	if _ids.is_empty():
 		return
+	var posed := false
 	if native_step and _native != null:
-		_rows = _native.mounts(_rows, delta)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		if _pose_native:
+			posed = true
+			_rows = _native.mounts_step(_rows, delta, _rest, _yaw_nodes, _pitch_nodes)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		else:
+			_rows = _native.mounts(_rows, delta)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 	else:
 		_rows = Physics.mounts(_rows, delta)
+	if _reloading:
+		_refill()
+	if not posed:
+		_pose()
+
+
+# hot-script: runs only while a mount reloads.
+func _refill() -> void:
+	_reloading = false
 	for i in _ids.size():
 		if _rows[i * ROW + 10] != 0.0:
 			_ammo[i] = int(_weapons[i].get("magazine", 0))
-	_pose()
+		elif _rows[i * ROW + 9] > 0.0:
+			_reloading = true
 
 
 # hot-script: writes node rotations, which only the engine's own call can do; skipped when unchanged.
@@ -167,7 +188,8 @@ func try_fire(mount_id: StringName) -> Dictionary:
 		return {}
 	var weapon := _weapons[i]
 	var rof := float(weapon.get("rof_rpm", 0.0))
-	_rows[at + 8] = 60.0 / rof if rof > 0.0 else 0.0
+	# The part of a tick the last cooldown overran comes off this one, so the rate is the weapon's own.
+	_rows[at + 8] = 60.0 / rof + minf(_rows[at + 8], 0.0) if rof > 0.0 else 0.0
 	if _ammo[i] > 0:
 		_ammo[i] -= 1
 		if _ammo[i] == 0:
@@ -196,6 +218,7 @@ func reload(mount_id: StringName) -> bool:
 		_ammo[i] = int(_weapons[i].get("magazine", 0))
 	else:
 		_rows[i * ROW + 9] = seconds
+		_reloading = true
 	return true
 
 

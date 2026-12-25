@@ -2,8 +2,9 @@ extends "res://addons/gs_vehicle/runtime/gs_vehicle_chassis.gd"
 
 ## The base of the chassis that push a [RigidBody3D] themselves (tracked, bike, boat, jet). It reads the body, casts
 ## the wheel rays, hands the numbers to [method _solve] and applies what comes back. A subclass of one of those keeps
-## its overrides with GameSpice Sim on: a stock kind is one Rust call a tick ([code]step[/code]), one that overrides
-## any of [constant STEP_HOOKS] runs those in script, and [method _params] and [method _layout] are always script.
+## its overrides with GameSpice Sim on: a stock kind's whole tick is one Rust call ([code]tick[/code]), one that overrides
+## any of [constant TICK_HOOKS] keeps the tick in script with only the step in Rust, and one that overrides any of
+## [constant STEP_HOOKS] runs the step in script too.
 ##
 ## [code]def.meta.chassis[/code] sets any of a chassis' own numbers by name.
 
@@ -11,6 +12,7 @@ const Physics := preload("res://addons/gs_vehicle/runtime/gs_vehicle_physics.gd"
 const NATIVE_CLASS := &"GSSimVehicleCraft"
 
 ## The steps [code]GSSimVehicleCraft.step[/code] repeats.
+const TICK_HOOKS: PackedStringArray = ["_params", "_step_native", "_feel_crash", "_water", "_ray_length", "wing_area"]
 const STEP_HOOKS: PackedStringArray = ["_drive", "_rows", "_cast", "_solve", "_flat"]
 
 ## Off: every craft is solved in script.
@@ -36,6 +38,10 @@ var _extent := Vector3.ONE
 var _centre := Vector3.ZERO
 var _native: RefCounted = null
 ## [member _native] when this chassis' whole tick may run there.
+## The [method _fit_inertia] mass.
+var _inertia_mass := 0.0
+var _whole := false
+var _whole_tunables: GSVehicleTunables = null
 var _stepper: RefCounted = null
 var _gravity := 9.8
 var _query: PhysicsRayQueryParameters3D = null
@@ -63,8 +69,7 @@ func _setup() -> GSResult:
 		# In auto the property reads zero wherever the shape is, and every torque here needs the real one.
 		body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 		body.center_of_mass = _centre
-	var e := _extent
-	body.inertia = Vector3(e.y * e.y + e.z * e.z, e.x * e.x + e.z * e.z, e.x * e.x + e.y * e.y) * (body.mass / 3.0)
+	_fit_inertia(body)
 	body.can_sleep = false
 	_layout()
 	for i in _mounts.size():
@@ -80,6 +85,57 @@ func _setup() -> GSResult:
 			_stepper = _native
 
 	return GSResult.success(self)
+
+
+## The inertia of a solid box the hull's size at the body's mass, again whenever the mass changes.
+# hot-script: runs only when the mass changes.
+func _fit_inertia(body: RigidBody3D) -> void:
+	var e := _extent
+	_inertia_mass = body.mass
+	body.inertia = Vector3(e.y * e.y + e.z * e.z, e.x * e.x + e.z * e.z, e.x * e.x + e.y * e.y) * (body.mass / 3.0)
+
+
+## Whether Rust runs the whole tick: its steering, [method _params], the step and the crash check. A subclass that
+## works any of them out its own way keeps the tick in script, with only the step in Rust.
+# hot-script: a comparison, and the hook check once per tunables.
+func _ticks_whole() -> bool:
+	if not native_solve or _stepper == null:
+		return false
+	if _whole_tunables != tunables:
+		_whole_tunables = tunables
+		var system := "vehicle craft tick"
+		_whole = (
+			_stepper.has_method(&"tick")
+			and not GSNativeHooks.overridden(self, _stock_script(), CHASSIS_HOOKS + STEP_HOOKS + TICK_HOOKS, system)
+			and not GSNativeHooks.overridden(tunables, GSVehicleTunables, TUNABLES_HOOKS, system)
+			and not GSNativeHooks.overridden(vehicle, GSVehicleInstance, VEHICLE_HOOKS, system)
+		)
+	return _whole
+
+
+# hot-script: gathers the command for the one call into Rust.
+func drive(command: GSVehicleCommand, delta: float) -> void:
+	if vehicle == null or not vehicle.is_alive() or tunables == null or vehicle.body() == null or not _ticks_whole():
+		super.drive(command, delta)
+		return
+	var cmd := command if command != null else GSVehicleCommand.new()
+	cmd.sanitise()
+	var out: PackedFloat64Array = _stepper.tick(  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		_kind(), self, tunables, vehicle.body(),
+		PackedFloat64Array([  # perf-lint: allow array_literal the one array a tick hands to Rust
+			cmd.throttle, cmd.steer, cmd.brake, float(cmd.handbrake),
+			cmd.pitch, cmd.roll, cmd.yaw, float(cmd.boost), float(cmd.stunt),
+		]),
+		_mounts, _sides, _gravity, delta
+	)
+	if out.size() != 6:
+		return
+	steering = out[0]
+	for s in 4:
+		_state[s] = out[s + 1]
+	# Last: a crash can destroy the vehicle, and nothing here may touch it after that.
+	if out[5] > 0.0:
+		impacted.emit(out[5], (out[5] - crash_speed) * crash_damage)
 
 
 ## The chassis' number in [code]GSSimVehicleCraft.step[/code]; -1 is one Rust does not know, solved in script.
@@ -170,6 +226,8 @@ func _drive(command: GSVehicleCommand, delta: float) -> void:
 	var at := body.global_transform
 	var v := body.linear_velocity
 	var g := _gravity * body.gravity_scale
+	if body.mass != _inertia_mass:
+		_fit_inertia(body)
 	if native_solve and _stepper != null:
 		_step_native(body, command, g, delta)
 	else:

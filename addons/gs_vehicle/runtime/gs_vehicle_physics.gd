@@ -460,7 +460,8 @@ static func mounts(rows: PackedFloat64Array, delta: float) -> PackedFloat64Array
 		else:
 			out[at] = move_toward(out[at], clampf(wrapf(out[at + 2], -PI, PI), -limit, limit), most)
 		out[at + 1] = move_toward(out[at + 1], clampf(out[at + 3], out[at + 6], out[at + 7]), most)
-		out[at + 8] = maxf(out[at + 8] - delta, 0.0)
+		# What is left below zero is kept for one tick, so a held trigger fires at its own rate.
+		out[at + 8] = out[at + 8] - delta if out[at + 8] > 0.0 else 0.0
 		out[at + 10] = 0.0
 		if out[at + 9] > 0.0:
 			out[at + 9] = maxf(out[at + 9] - delta, 0.0)

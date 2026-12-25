@@ -12,8 +12,6 @@ addons/gs_vehicle/core/gs_vehicle_catalogue.gd::get_vehicle::hot_gdscript	4
 addons/gs_vehicle/core/gs_vehicle_catalogue.gd::has::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_catalogue.gd::size::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_command.gd::brake_then_reverse::hot_gdscript	7
-addons/gs_vehicle/core/gs_vehicle_command.gd::is_idle::hot_gdscript	6
-addons/gs_vehicle/core/gs_vehicle_command.gd::sanitise::hot_gdscript	12
 addons/gs_vehicle/core/gs_vehicle_damage.gd::_falloff::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_damage.gd::add_part::hot_gdscript	14
 addons/gs_vehicle/core/gs_vehicle_damage.gd::add_wheel::hot_gdscript	7
@@ -116,7 +114,6 @@ addons/gs_vehicle/runtime/gs_vehicle_driver.gd::set_route::hot_gdscript	5
 addons/gs_vehicle/runtime/gs_vehicle_explosion.gd::_burst::hot_gdscript	35
 addons/gs_vehicle/runtime/gs_vehicle_explosion.gd::spawn::hot_gdscript	8
 addons/gs_vehicle/runtime/gs_vehicle_hover.gd::_add_inputs::hot_gdscript	8
-addons/gs_vehicle/runtime/gs_vehicle_hover.gd::_body_extent::hot_gdscript	11
 addons/gs_vehicle/runtime/gs_vehicle_hover.gd::_drive::hot_gdscript	42
 addons/gs_vehicle/runtime/gs_vehicle_hover.gd::_stock_script::hot_gdscript	1
 addons/gs_vehicle/runtime/gs_vehicle_lookup.gd::get_vehicle::hot_gdscript	2
