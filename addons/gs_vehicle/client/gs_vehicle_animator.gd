@@ -9,7 +9,7 @@ const ScriptAnim := preload("gs_vehicle_anim_script.gd")
 const NATIVE_CLASS := &"GSSimVehicleAnim"
 const SOURCES: PackedStringArray = [
 	"dist_l", "dist_r", "steer", "pitch", "roll", "yaw", "burn", "free_l", "free_r", "free_steer",
-	"recoil0", "recoil1", "recoil2", "recoil3",
+	"recoil0", "recoil1", "recoil2", "recoil3", "rotor",
 ]
 const OPS: Dictionary[String, int] = {"move": 0, "turn": 1, "uv": 2, "scale": 3}
 ## Never fed, a vehicle faster than this counts as occupied.
@@ -204,7 +204,7 @@ func _build() -> bool:
 	])
 	if native and ClassDB.class_exists(NATIVE_CLASS):
 		var kernel: Object = ClassDB.instantiate(NATIVE_CLASS)
-		if kernel.has_method(&"step") and bool(kernel.call(&"setup", params, ops, targets)):
+		if kernel.has_method(&"has_rotor") and bool(kernel.call(&"setup", params, ops, targets)):
 			_solver = kernel
 	if _solver == null:
 		var twin := ScriptAnim.new()

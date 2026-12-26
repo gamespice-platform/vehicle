@@ -27,6 +27,8 @@ var _yaw_nodes: Array[Node3D] = []
 var _pitch_nodes: Array[Node3D] = []
 var _muzzles: Array[Node3D] = []
 var _rest := PackedVector2Array()
+## The arc of a mount that does not sit about the hull's forward (a door gun): (centre, half width), radians.
+var _arcs := PackedVector2Array()
 var _native: RefCounted = null
 ## Whether Rust turns the nodes too: it has the method and no subclass poses its own way.
 var _pose_native := false
@@ -46,6 +48,7 @@ func setup(p_vehicle: GSVehicleInstance) -> GSResult:
 	_pitch_nodes.clear()
 	_muzzles.clear()
 	_rest.clear()
+	_arcs.clear()
 
 	if vehicle == null or vehicle.def == null:
 		return GSResult.fail(GSError.CODE_INVALID, "No vehicle to mount anything on.")
@@ -81,8 +84,14 @@ func _add(entry: Dictionary) -> void:
 	_weapons.append(weapon)
 	var limit := deg_to_rad(float(entry.get("yaw_limit_deg", 180.0)))
 	var rate := deg_to_rad(float(entry.get("traverse_deg_s", 60.0)))
+	var centre := deg_to_rad(float(entry.get("yaw_center_deg", 0.0)))
+	_arcs.append(Vector2(centre, limit))
+	# The rows clamp about forward; an arc elsewhere is kept by the aim instead. Under a half turn wide, the short way
+	# between two aims inside it never leaves it.
+	if centre != 0.0:
+		limit = PI
 	_rows.append_array(PackedFloat64Array([
-		0.0, 0.0, 0.0, 0.0, rate, limit, deg_to_rad(float(entry.get("pitch_min_deg", -10.0))),
+		centre, 0.0, centre, 0.0, rate, limit, deg_to_rad(float(entry.get("pitch_min_deg", -10.0))),
 		deg_to_rad(float(entry.get("pitch_max_deg", 40.0))), 0.0, 0.0, 0.0,
 	]))
 	var magazine := int(weapon.get("magazine", 0))
@@ -111,7 +120,11 @@ func set_aim(seat_id: StringName, yaw: float, pitch: float) -> void:
 		return
 	for i in _ids.size():
 		if _seats[i] == seat_id:
-			_rows[i * ROW + 2] = wrapf(yaw, -PI, PI)
+			var want := wrapf(yaw, -PI, PI)
+			var arc := _arcs[i]
+			if arc.x != 0.0:
+				want = arc.x + clampf(wrapf(want - arc.x, -PI, PI), -arc.y, arc.y)
+			_rows[i * ROW + 2] = want
 			_rows[i * ROW + 3] = clampf(pitch, -PI * 0.5, PI * 0.5)
 
 

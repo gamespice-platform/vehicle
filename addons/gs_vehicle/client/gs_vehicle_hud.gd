@@ -2,7 +2,7 @@ extends Control
 
 ## The overlay for somebody in a vehicle: crosshair by weapon kind, the hull and turret
 ## indicator, health, ammunition and reload, the seats, and a pilot's speed, altitude and
-## pitch ladder. Draws the values it is handed and reads no game.
+## pitch ladder, with a compass tape, bank arc and collective where the game hands those over. Draws the values it is handed and reads no game.
 ##
 ## [codeblock]
 ## hud.show_state({
@@ -10,6 +10,9 @@ extends Control
 ##     "seats": [{"name": "Driver", "rider": "You", "mine": true}],
 ##     "hull_yaw": 0.0, "turret_yaw": 0.3, "view_yaw": 0.3,   # radians; turret absolute
 ##     "speed": 12.0, "altitude": 140.0, "pitch": 0.1, "roll": 0.0, "flies": false,
+##     "heading": 90.0,      # pilot: compass degrees, draws the tape
+##     "collective": 0.4,    # pilot of a helicopter: -1..1, draws the box under the speed
+##     "warning": "",        # a red line under the compass, any seat
 ##     "optic": false,       # inside a closed hull: frame the view as a sight
 ##     "gun_mark": Vector2(960, 560),   # where the gun points on screen, if not the centre
 ## })
@@ -55,6 +58,9 @@ func _draw() -> void:
 		_indicator(Vector2(centre.x, size.y - 90.0 * k), k)
 	if bool(_state.get("flies", false)):
 		_flight(centre, k)
+	var warning := str(_state.get("warning", ""))
+	if not warning.is_empty():
+		_text(Vector2(centre.x - 200.0 * k, size.y * 0.24), warning, k, warn, 26.0)
 
 
 ## The inside of a closed hull: everything black but the sight's window.
@@ -140,6 +146,18 @@ func _flight(centre: Vector2, k: float) -> void:
 	_text(centre + Vector2(160.0, 6.0) * k, "ALT %d" % int(float(_state.get("altitude", 0.0))), k, ink, 22.0)
 	var pitch := float(_state.get("pitch", 0.0))
 	var roll := float(_state.get("roll", 0.0))
+	if _state.has("collective"):
+		var box := Rect2(centre + Vector2(-230.0, 20.0) * k, Vector2(70.0, 24.0) * k)
+		draw_rect(box, ink, false, 1.0 * k)
+		_text(box.position + Vector2(6.0, 18.0) * k, "%d%%" % int(float(_state["collective"]) * 100.0), k, ink)
+	if _state.has("heading"):
+		_compass(Vector2(centre.x, 40.0 * k), float(_state["heading"]), k)
+	# Bank scale: ticks over the centre and a pointer that rolls with the airframe.
+	draw_arc(centre, 190.0 * k, -PI * 0.5 - PI / 3.0, -PI * 0.5 + PI / 3.0, 32, Color(ink, 0.4), 1.0 * k)
+	for tick in range(-2, 3):
+		var way := Vector2.UP.rotated(deg_to_rad(tick * 30.0))
+		draw_line(centre + way * 190.0 * k, centre + way * 198.0 * k, ink, 1.0 * k)
+	draw_line(centre + Vector2.UP.rotated(roll) * 176.0 * k, centre + Vector2.UP.rotated(roll) * 188.0 * k, ink, 3.0 * k)
 	for rung in range(-6, 7):
 		var y := (pitch - deg_to_rad(rung * 10.0)) * 320.0 * k
 		if absf(y) > 170.0 * k:
@@ -149,3 +167,18 @@ func _flight(centre: Vector2, k: float) -> void:
 			var from := Vector2(side * 30.0 * k, y).rotated(roll)
 			var to := Vector2(side * (30.0 * k + half), y).rotated(roll)
 			draw_line(centre + from, centre + to, ink, 1.0 * k)
+
+
+## Ninety degrees of the compass across the top, the heading in the middle.
+func _compass(at: Vector2, heading: float, k: float) -> void:
+	var wide := 3.5 * k
+	var first := ceili((heading - 45.0) / 15.0)
+	for n in range(first, first + 6):
+		var degrees := posmod(n * 15, 360)
+		var x := (n * 15.0 - heading) * wide
+		draw_line(at + Vector2(x, 0.0), at + Vector2(x, 8.0 * k), ink, 1.0 * k)
+		var label := str(degrees)
+		if degrees % 90 == 0:
+			label = "NESW"[degrees / 90]
+		_text(at + Vector2(x - 8.0 * k, -4.0 * k), label, k, ink, 14.0)
+	draw_line(at + Vector2(0.0, 10.0 * k), at + Vector2(0.0, 20.0 * k), ink, 2.0 * k)

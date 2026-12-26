@@ -8,7 +8,11 @@ extends RefCounted
 const ROW := 7
 const RECOIL := 10
 const RECOILS := 4
-const SUSPENSION := 14
+const ROTOR := 14
+const SUSPENSION := 15
+const ROTOR_RATE := 28.0
+const ROTOR_UP := 0.25
+const ROTOR_DOWN := 0.12
 
 var _wheelbase := 0.0
 var _half_track := 0.0
@@ -35,6 +39,8 @@ var _dist_l := 0.0
 var _dist_r := 0.0
 var _recoil := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 var _gear_down := true
+var _spool := 0.0
+var _rotor := 0.0
 
 
 func setup(params: PackedFloat64Array, ops: PackedFloat64Array, targets: Array) -> bool:
@@ -85,6 +91,8 @@ func step(delta: float, body: Transform3D, inputs: PackedFloat64Array) -> int:
 	for i: int in RECOILS:
 		_recoil[i] *= fade
 
+	_spool = minf(_spool + ROTOR_UP * delta, 1.0) if occupied else maxf(_spool - ROTOR_DOWN * delta, 0.0)
+	_rotor += ROTOR_RATE * _spool * delta
 	var extra := maxi(inputs.size() - 3, 0)
 	_sources.resize(SUSPENSION + extra)
 	_sources[0] = _dist_l
@@ -99,6 +107,7 @@ func step(delta: float, body: Transform3D, inputs: PackedFloat64Array) -> int:
 	_sources[9] = _steer if frozen else 0.0
 	for i: int in RECOILS:
 		_sources[RECOIL + i] = _recoil[i]
+	_sources[ROTOR] = _rotor
 	for i: int in extra:
 		_sources[SUSPENSION + i] = inputs[3 + i]
 	_pose()

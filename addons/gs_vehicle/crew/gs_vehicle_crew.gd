@@ -32,6 +32,9 @@ const RETRY := 0.25
 const ON_TARGET := 0.06
 ## A pilot's height above where they took off.
 const CRUISE := 90.0
+## A helicopter's: lower, and the metres out from which it circles a target with its left door to it.
+const HOVER := 45.0
+const ORBIT := 70.0
 
 ## Callable(from, to) -> PackedVector3Array, empty for "drive straight", or null for "not this tick".
 var path: Callable = Callable()
@@ -113,14 +116,17 @@ func board(at: Vector3, team: String, vehicles: Array, may_drive: bool, may_ride
 func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) -> Dictionary:
 	var out := {"command": null, "aim": null, "fire": false, "leave": false}
 	var seat: Object = vehicle.def.get_seat(seat_id)
+	if _driving.has(vehicle.instance_id):
+		_driving[vehicle.instance_id]["step"] = delta
 	if seat == null:
 		return out
 
+	var at: Variant = null
 	if seat.may_aim or seat.may_fire or seat.drives:
-		var at: Variant = target.call(bot, vehicle.position()) if target.is_valid() else null
+		at = target.call(bot, vehicle.position()) if target.is_valid() else null
 		if at is Vector3:
 			out["aim"] = angles(vehicle.position() + Vector3.UP * 2.0, at)
-			out["fire"] = seat.may_fire
+			out["fire"] = seat.may_fire and _bears(vehicle, seat_id, out["aim"])
 
 	if not seat.drives:
 		return out
@@ -130,7 +136,10 @@ func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) 
 	out["command"] = command
 
 	if flies.is_valid() and bool(flies.call(vehicle)):
-		_fly(vehicle, to, out, command)
+		if (vehicle.node as Object).has_method(&"rotor"):
+			_hover(vehicle, at if at is Vector3 else to, at is Vector3, command)
+		else:
+			_fly(vehicle, to, out, command)
 		return out
 
 	var state: Dictionary = _state(vehicle)
@@ -176,6 +185,55 @@ static func _armed_driver(vehicle: Object) -> bool:
 		if seat.drives:
 			return seat.may_fire
 	return false
+
+
+## Whether a gun with an arc can point there at all, so a bot does not fire into the stop of its mount.
+static func _bears(vehicle: Object, seat_id: StringName, aim: Vector2) -> bool:
+	for mount: Dictionary in vehicle.def.meta.get("mounts", []):
+		if StringName(str(mount.get("seat", ""))) != seat_id or not mount.has("yaw_center_deg"):
+			continue
+		var world := Basis.from_euler(Vector3(aim.y, aim.x, 0.0)) * Vector3.FORWARD
+		var local: Vector3 = (vehicle.node as Node3D).global_basis.orthonormalized().inverse() * world
+		var off := angle_difference(deg_to_rad(float(mount["yaw_center_deg"])), atan2(-local.x, -local.z))
+		if absf(off) > deg_to_rad(float(mount.get("yaw_limit_deg", 180.0))):
+			return false
+	return true
+
+
+## A helicopter: the collective holds [constant HOVER] above where it lifted off, the nose goes down to get somewhere, and
+## near a target it circles so that the left door bears. With nowhere to go it hovers.
+func _hover(vehicle: Object, to: Variant, hostile: bool, command: Command) -> void:
+	var state: Dictionary = _state(vehicle)
+	var basis: Basis = (vehicle.node as Node3D).global_transform.basis.orthonormalized()
+	var forward := -basis.z
+	var here: Vector3 = vehicle.position()
+	var height := here.y - float(state["ground"])
+	var rise := (here.y - float(state.get("last", here.y))) / maxf(float(state.get("step", 0.0)), 0.001)
+	state["last"] = here.y
+	command.throttle = clampf((HOVER - height) * 0.08 - rise * 0.25, -1.0, 1.0)
+	if height < HOVER * 0.5:
+		# Straight up until clear of what stands around the pad.
+		command.throttle = 1.0
+		return
+
+	var heading := atan2(-forward.x, -forward.z)
+	var want := heading
+	var nose := 0.0
+	if to is Vector3:
+		var away := Vector2(to.x - here.x, to.z - here.z).length()
+		var bearing := angles(here, to).x
+		if away > ORBIT * 1.3:
+			want = bearing
+			nose = -0.25
+		elif hostile:
+			want = bearing - PI * 0.5
+			nose = -0.08
+		elif away > 5.0:
+			want = bearing
+	var turn := angle_difference(heading, want)
+	command.set(&"pitch", clampf((nose - asin(clampf(forward.y, -1.0, 1.0))) * 2.0, -1.0, 1.0))
+	command.set(&"roll", clampf(basis.x.y - clampf(turn, -1.0, 1.0) * 0.25, -1.0, 1.0))
+	command.set(&"yaw", clampf(-turn, -1.0, 1.0))
 
 
 ## Full power, climb to [constant CRUISE], bank towards the target or the goal. The flight

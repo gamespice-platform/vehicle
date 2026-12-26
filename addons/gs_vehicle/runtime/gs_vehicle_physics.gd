@@ -1,6 +1,6 @@
 extends RefCounted
 
-## The arithmetic of the tracked, bike, boat and jet chassis, and of turret traverse, over flat arrays. No engine
+## The arithmetic of the tracked, bike, boat, jet and helicopter chassis, and of turret traverse, over flat arrays. No engine
 ## calls. GameSpice Sim's [code]GSSimVehicleCraft[/code] is the same code in Rust, bit for bit; this is the spec.
 ##
 ## Input: a header (body), the command, [constant PARAMS] onwards the chassis' 16 numbers, [constant ROWS] onwards one
@@ -450,6 +450,120 @@ static func _jet_torque(input: PackedFloat64Array, out: PackedFloat64Array, alph
 		torque += up * (-beta * float(inertia.y) * 2.0 * authority)
 		if stalled:
 			torque += rightward * (-float(inertia.x) * 0.8)
+	_torque(out, torque)
+
+
+## Params: rotor spool (state), most thrust (0: no cap), crew aboard (1), spool up and down rates, extra thrust at full
+## collective up, thrust given up at full down, heave damping, forward drag, ray length, sag, pitch, roll and yaw rates
+## (rad/s), most tilt (rad), self levelling. Commands: throttle is the collective, pitch and roll the cyclic, yaw the
+## pedals. A neutral collective holds height level; tilted, it loses a little.
+static func heli(input: PackedFloat64Array) -> PackedFloat64Array:
+	var out := _out()
+	var p := PARAMS
+	var up := _vec(input, UP)
+	var mass := input[MASS]
+	var g := input[GRAVITY]
+	var wanted_spool := 1.0 if input[p + 2] != 0.0 else 0.0
+	var rate := input[p + 3] if wanted_spool > input[p] else input[p + 4]
+	var spool := move_toward(clampf(input[p], 0.0, 1.0), wanted_spool, rate * input[DT])
+	out[0] = spool
+	var grounded := _heli_skids(input, out) >= 2
+	var collective := clampf(input[THROTTLE], -1.0, 1.0)
+	var factor := 1.0 + collective * (input[p + 5] if collective > 0.0 else input[p + 6])
+	if grounded:
+		# Sat on its skids until the collective is pulled.
+		factor = lerpf(0.75, 1.0 + input[p + 5], maxf(collective, 0.0))
+	var thrust := mass * g * spool * spool * factor
+	if input[p + 1] > 0.0:
+		thrust = minf(thrust, input[p + 1])
+	var v := _vec(input, LINEAR)
+	var centre := _vec(input, COM) - _vec(input, ORIGIN)
+	_force(out, up * thrust - up * (float(v.dot(up)) * mass * input[p + 7] * spool), centre)
+	var forward := -_vec(input, BACK)
+	var rightward := _vec(input, RIGHT)
+	var along := float(v.dot(forward))
+	var across := float(v.dot(rightward))
+	var drag := forward * (-mass * (input[p + 8] * along * absf(along) + 0.03 * along))
+	drag += rightward * (-mass * (input[p + 8] * 6.0 * across * absf(across) + 0.2 * across))
+	_force(out, drag, centre)
+	var light := 1.0
+	if grounded:
+		light = clampf((thrust / maxf(mass * g, 0.001) - 0.8) / 0.2, 0.0, 1.0)
+	_heli_torque(input, out, spool * spool * light, grounded)
+	return out
+
+
+## The skids' sprung points, which hold where they stand; how many touch.
+static func _heli_skids(input: PackedFloat64Array, out: PackedFloat64Array) -> int:
+	var p := PARAMS
+	var up := _vec(input, UP)
+	var forward := -_vec(input, BACK)
+	var v := _vec(input, LINEAR)
+	var w := _vec(input, ANGULAR)
+	var origin := _vec(input, ORIGIN)
+	var com := _vec(input, COM)
+	var mass := input[MASS]
+	var dt := input[DT]
+	var g := input[GRAVITY]
+	var n := (input.size() - ROWS) / ROW
+	var share := mass / float(maxi(n, 1))
+	var k := mass * g / (float(maxi(n, 1)) * maxf(input[p + 10], 0.01))
+	var c := 1.6 * sqrt(k * share)
+	var brake := mass * g / float(maxi(n, 1))
+	var down := 0
+	for i in n:
+		var at := ROWS + i * ROW
+		if input[at + 3] == 0.0:
+			continue
+		down += 1
+		var point := _vec(input, at) - up * input[at + 4]
+		var normal := _vec(input, at + 5)
+		var point_v := v + w.cross(point - com)
+		var load_n := _load(input, at, point_v, normal, input[p + 9], k, c)
+		var skid := _tyre(point_v, normal, forward, load_n, 0.8, 0.8, 0.0, 0.0, 0.0, brake, share, dt, g)
+		var arm := point - origin
+		_force(out, normal * load_n + skid[0], arm)
+		_force(out, skid[1], arm - up * float((point - com).dot(up)))
+	return down
+
+
+## The cyclic and pedals as rates, held inside the most tilt, a gentle self levelling and the tail fin.
+static func _heli_torque(input: PackedFloat64Array, out: PackedFloat64Array, authority: float, grounded: bool) -> void:
+	var p := PARAMS
+	var rightward := _vec(input, RIGHT)
+	var up := _vec(input, UP)
+	var forward := -_vec(input, BACK)
+	var most := input[p + 14]
+	var nose := asin(clampf(float(forward.y), -1.0, 1.0))
+	var bank := atan2(-float(rightward.y), float(up.y))
+	var pull := clampf(input[PITCH], -1.0, 1.0)
+	if (pull > 0.0 and nose >= most) or (pull < 0.0 and nose <= -most):
+		pull = 0.0
+	var lean := clampf(input[ROLL], -1.0, 1.0)
+	if (lean > 0.0 and bank >= most) or (lean < 0.0 and bank <= -most):
+		lean = 0.0
+	var pitch_rate := pull * input[p + 11]
+	var roll_rate := lean * input[p + 12]
+	if not grounded:
+		if absf(pull) < 0.05:
+			pitch_rate += clampf(-nose, -0.5, 0.5) * input[p + 15]
+		if absf(lean) < 0.05:
+			roll_rate += clampf(-bank, -1.0, 1.0) * input[p + 15]
+	var wanted := rightward * pitch_rate
+	wanted += forward * roll_rate
+	wanted += up * (-input[YAW] * input[p + 13])
+	var d := wanted - _vec(input, ANGULAR)
+	var inertia := _vec(input, INERTIA)
+	var held := authority * 4.0
+	var torque := rightward * (float(d.dot(rightward)) * float(inertia.x) * held)
+	torque += forward * (float(d.dot(forward)) * float(inertia.z) * held)
+	torque += up * (float(d.dot(up)) * float(inertia.y) * held)
+	if not grounded:
+		var v := _vec(input, LINEAR)
+		var along := float(v.dot(forward))
+		if along > 1.0:
+			var slip := atan2(float(v.dot(rightward)), along)
+			torque += up * (-slip * float(inertia.y) * 1.2 * minf(along / 30.0, 1.0) * authority)
 	_torque(out, torque)
 
 

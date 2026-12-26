@@ -1,6 +1,6 @@
 extends RefCounted
 
-## The tracked, bike, boat and jet chassis and the mounts: GameSpice Sim's arithmetic against the script's, bit for
+## The tracked, bike, boat, jet and helicopter chassis and the mounts: GameSpice Sim's arithmetic against the script's, bit for
 ## bit, and each one driven in the physics world.
 
 const TICK := 1.0 / 60.0
@@ -39,6 +39,7 @@ func test_craft() -> void:
 	await _test_bike()
 	await _test_boat()
 	await _test_jet()
+	await _test_heli()
 	await _test_slope()
 	await _test_step()
 	_test_mounts()
@@ -99,6 +100,7 @@ func _test_parity() -> void:
 		&"bike": [1800.0, 2500.0, 0.3, 1.6, 0.8, 0.15, 1.15, 0.55, 0.8, 2.0, 0.8],
 		&"boat": [5000.0, 0.4, 2.5, 0.002, 0.3, 0.6, 0.5, 2.0, -0.1],
 		&"jet": [0.6, 9000.0, 1.6, 2.0, 1.0, 3.1, 0.35, 120.0, 0.3, 1.0, 0.15, 3000.0, 0.5, 0.025, 0.6],
+		&"heli": [0.5, 9000.0, 1.0, 0.25, 0.12, 0.45, 0.4, 0.45, 0.0012, 1.9, 0.15, 0.8, 1.2, 1.0, 1.05, 0.6],
 	}
 	for kind: StringName in params:
 		var differ := 0
@@ -274,6 +276,60 @@ func _test_jet() -> void:
 	t._done()
 
 
+func _test_heli() -> void:
+	t._section("a helicopter")
+	var heli := _make("heli", Vector3(3975, 0.8, -200), {"mass": 400.0, "engine_force": 0.0, "suspension_travel": 0.3}, {"spool_up": 1.0})
+	var body := heli.body()
+	var hurt: Array[float] = []
+	heli.chassis.connect(&"impacted", func(_change: float, amount: float) -> void: hurt.append(amount))
+	await _drive(heli, null, 60)
+	# The skids spring back as the rotor takes the weight, so creep is measured once it has spun up.
+	await _drive(heli, GSVehicleCommand.make(0.0, 0.0, 0.0), 120)
+	var at := body.global_position
+	await _drive(heli, GSVehicleCommand.make(0.0, 0.0, 0.0), 120)
+	var crept := body.global_position.distance_to(at)
+	t._check(crept < 0.1 and float(heli.chassis.call(&"rotor")) > 0.99, "sits on its skids with the rotor up", "%.3f m" % crept)
+	await _drive(heli, GSVehicleCommand.make(1.0, 0.0, 0.0), 180)
+	t._check(body.global_position.y > at.y + 5.0, "takes off on the collective", "%.1f m" % body.global_position.y)
+	await _drive(heli, GSVehicleCommand.make(0.0, 0.0, 0.0), 240)
+	var climb := body.linear_velocity.y
+	t._check(absf(climb) < 0.5 and body.global_transform.basis.y.y > 0.98, "hovers level with it let go", "%.2f m/s" % climb)
+	var cyclic := GSVehicleCommand.make(0.2, 0.0, 0.0)
+	cyclic.pitch = -0.4
+	await _drive(heli, cyclic, 40)
+	await _drive(heli, GSVehicleCommand.make(0.2, 0.0, 0.0), 1)
+	var nose := -body.global_transform.basis.z.y
+	# The tilted rotor takes a moment to build speed.
+	await _drive(heli, GSVehicleCommand.make(0.2, 0.0, 0.0), 90)
+	t._check(nose < -0.1 and heli.forward_speed() > 1.0, "noses down and goes forward", "%.1f m/s" % heli.forward_speed())
+	await _drive(heli, GSVehicleCommand.make(0.0, 0.0, 0.0), 180)
+	var roll := GSVehicleCommand.make(0.0, 0.0, 0.0)
+	roll.roll = 0.3
+	await _drive(heli, roll, 30)
+	t._check(body.global_transform.basis.x.y < -0.08, "banks right on the stick", "%.2f" % body.global_transform.basis.x.y)
+	await _drive(heli, GSVehicleCommand.make(0.0, 0.0, 0.0), 180)
+	var heading := -body.global_transform.basis.z
+	var pedal := GSVehicleCommand.make(0.0, 0.0, 0.0)
+	pedal.yaw = 1.0
+	await _drive(heli, pedal, 60)
+	var turned := rad_to_deg(heading.signed_angle_to(-body.global_transform.basis.z, Vector3.UP))
+	t._check(turned < -20.0, "turns right on the right pedal", "%.1f degrees" % turned)
+	t._check(hurt.is_empty(), "with no damage so far", str(hurt))
+	body.global_position = Vector3(3975, 25.0, -200)
+	body.global_transform.basis = Basis.IDENTITY
+	body.linear_velocity = Vector3.ZERO
+	body.angular_velocity = Vector3.ZERO
+	await _drive(heli, null, 420)
+	t._check(not hurt.is_empty() and body.global_position.y < 3.0, "falls and is hurt with nobody flying", "%s at %.1f m" % [hurt, body.global_position.y])
+	body.global_transform.basis = Basis.IDENTITY
+	heli.def.meta["mounts"] = [{"seat": "gunner", "yaw_center_deg": 90.0, "yaw_limit_deg": 60.0}]
+	var crew := preload("res://addons/gs_vehicle/crew/gs_vehicle_crew.gd")
+	t._check(crew._bears(heli, &"gunner", Vector2(PI * 0.5, 0.0)) and not crew._bears(heli, &"gunner", Vector2(-PI * 0.5, 0.0)), "a bot gunner holds fire outside the door's arc")
+	_spawner.remove(heli.instance_id)
+	await t.get_tree().physics_frame
+	t._done()
+
+
 func _test_slope() -> void:
 	t._section("parked on a slope")
 	var hill: StaticBody3D = t._wall(Vector3(6000, 0, 0), Vector3(60, 1, 60))
@@ -297,7 +353,7 @@ func _test_slope() -> void:
 func _test_step() -> void:
 	t._section("the native tick against the script's")
 	var tuning := {"mass": 400.0, "engine_force": 3000.0, "brake_force": 3000.0, "top_speed": 15.0, "suspension_travel": 0.3}
-	for kind: String in ["tracked", "bike", "boat", "jet"]:
+	for kind: String in ["tracked", "bike", "boat", "jet", "heli"]:
 		var ends: Array[Transform3D] = []
 		var stepped := false
 		var whole := false

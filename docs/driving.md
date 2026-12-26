@@ -78,9 +78,9 @@ The suite drives a **kinematic toy car** for the driver rather than a `VehicleBo
 
 `GSVehicleSpawner.tick` hands every stock wheeled and hover vehicle to `GSVehicleBatch`, which drives them in one `GSSimVehicles` call; `GSVehicleBreakage` works out what its body felt and its damaged wheels' drag in `GSSimVehicleBreakage`. The GDScript is the spec and the fallback: a chassis, tunables, vehicle or damage script that overrides one of the steps keeps that vehicle on it, and so does calling `chassis.drive()` yourself. `GSVehicleBatch.native_drive = false` and `GSVehicleBreakage.native_feel = false` (before `setup()`) turn it off. The driver, wrecks, debris and what a hit breaks are always script.
 
-## Tracked, bike, boat and jet
+## Tracked, bike, boat, jet and helicopter
 
-Four chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A definition names one in `chassis_script_path`; `def.meta.chassis` sets any of its own numbers by name. Their scene is a `RigidBody3D` with a collision shape, which also places the wheels or hull points. Mass, engine force, brake force, top speed, reverse fraction and suspension travel come from the tunables.
+Five chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A definition names one in `chassis_script_path`; `def.meta.chassis` sets any of its own numbers by name. Their scene is a `RigidBody3D` with a collision shape, which also places the wheels or hull points. Mass, engine force, brake force, top speed, reverse fraction and suspension travel come from the tunables.
 
 | Chassis | Reads from the command | Its own numbers | Notes |
 | --- | --- | --- | --- |
@@ -88,12 +88,13 @@ Four chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A defi
 | `gs_vehicle_bike.gd` | throttle, steer, brake, pitch, stunt | `grip`, `wheelie_deg`, `max_lean_deg`, `air_pitch_rate_deg` | Wheelie while `stunt` is held and the bike moves; pitch control in the air; gets up by itself |
 | `gs_vehicle_boat.gd` | throttle, steer | `draft`, `side_damping`, `drag_along`, `rudder`, `heave_damping` | `water_height` is `func(x, z) -> float`, NAN where dry; `water_level` without it. Does not move on land |
 | `gs_vehicle_jet.gd` | throttle, pitch, roll, yaw, boost, brake | `stall_speed`, `stall_angle_deg`, `corner_speed`, `boost_multiple`, `pitch_rate_deg`, `roll_rate_deg`, `yaw_rate_deg`, `nose_wheel_deg`, `zero_lift_drag`, `lever_rate` | The throttle moves a lever that stays put, and falls to idle with nobody in the seat. `engine_force` is dry thrust |
+| `gs_vehicle_heli.gd` | throttle (collective), pitch and roll (cyclic), yaw (pedals) | `climb`, `sink`, `heave_damping`, `forward_drag`, `spool_up`, `spool_down`, `pitch_rate_deg`, `roll_rate_deg`, `yaw_rate_deg`, `max_tilt_deg`, `stability` | Collective 0 hovers. With nobody in the driving seat the engine stops and it falls. `engine_force` caps the rotor thrust (0: none). The collision shape places the skids |
 
 `command.pitch`, `roll` and `yaw` are -1..1; `boost` and `stunt` are booleans. A hard landing or collision emits `impacted`, and the spawner takes it off the vehicle's health; a teleport does not count.
 
 **One native call a tick.** With GameSpice Sim level 85 or later a stock craft's rays, solve and forces are one `GSSimVehicleCraft.step`, in `gs-sim-vehicle/src/craft.rs`: a line for line twin of `gs_vehicle_physics.gd`, so a change to one is a change to both. A subclass that overrides `_drive`, `_rows`, `_cast`, `_solve` or `_flat` keeps the script path; overriding `_params` keeps the native one, which is given its numbers.
 
-**Turrets** are `gs_vehicle_mounts.gd`, one per instance, read from `def.meta.mounts`: `set_aim`, `step`, `muzzle_transform`, `try_fire`, `ammo`, `reload`, and `specs` / `pull` / `apply` for replication. The game owns damage.
+**Turrets** are `gs_vehicle_mounts.gd`, one per instance, read from `def.meta.mounts`: `set_aim`, `step`, `muzzle_transform`, `try_fire`, `ammo`, `reload`, and `specs` / `pull` / `apply` for replication. The game owns damage. A mount that does not sit about the hull's forward (a door gun) gives `yaw_center_deg` (positive is left); `yaw_limit_deg` is then the half width either side of it.
 
 **A heavy four-wheeler** uses the wheeled chassis unchanged. Starting tunables for a 3 t utility truck (not yet judged in a game): `mass` 3000, `engine_force` 14000, `brake_force` 24000, `handbrake_force` 20000, `top_speed` 31, `steering_speed_falloff` 0.3, `suspension_travel` 0.35, `suspension_stiffness` 40, `damping_compression` 0.6, `damping_relaxation` 0.8, `friction_slip` 2.8, `centre_of_mass_drop` 0.7.
 
@@ -107,7 +108,7 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 
 ## The client half and the crew
 
-`client/` (camera from `def.meta.cameras`, HUD, audio, texture tier) and `crew/GSVehicleCrew` (bots that drive, board and man guns, with the host's nav and targets passed in) are loaded by path by a host that wants them. A dedicated server loads none of `client/`, and nothing else in the addon depends on either.
+`client/` (camera from `def.meta.cameras`, HUD, audio, texture tier) and `crew/GSVehicleCrew` (bots that drive, board and man guns, with the host's nav and targets passed in) are loaded by path by a host that wants them. A dedicated server loads none of `client/`, and nothing else in the addon depends on either. `meta.audio.rotor` is a helicopter's blade loop, turning up and running down as the drawn rotor does. The HUD draws `heading` as a compass tape, `collective` as a box and `warning` as a red line.
 
 `crew/gs_vehicle_walker.gd` gets a bot to the vehicle: the host's route, asked for every few seconds, and the corner to walk at now. `runtime/gs_vehicle_run_over.gd` answers who a moving vehicle has just hit and for how much (speed times mass, once per cooldown); who is on foot, teams and the damage itself are the host's.
 
@@ -147,5 +148,5 @@ animator.crew(occupants)      # a seat that gains or loses its rider swings its 
 | `wake` | `{path, min_speed, width, height}`; foam on the water behind that node while the hull makes way (boats) |
 | `gear_height`, `gear_speed` | the gear comes up above both |
 
-Sources: `dist_l dist_r steer pitch roll yaw burn free_l free_r free_steer recoil0..recoil3 sus0..`. The `free_` ones stay 0 while a `VehicleBody3D` simulates, which turns its own wheels.
+Sources: `dist_l dist_r steer pitch roll yaw burn free_l free_r free_steer recoil0..recoil3 rotor sus0..`. The `free_` ones stay 0 while a `VehicleBody3D` simulates, which turns its own wheels. `rotor` is a rotor's turned angle in radians, spooling up while someone is aboard; use a larger gain for a tail rotor.
 

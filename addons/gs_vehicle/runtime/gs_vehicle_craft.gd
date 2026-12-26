@@ -92,6 +92,7 @@ func _setup() -> GSResult:
 		if (
 			_kind() >= 0
 			and _native.has_method(&"step")
+			and (_kind() < 4 or _native.has_method(&"heli"))
 			and not GSNativeHooks.overridden(self, _stock_script(), STEP_HOOKS, "vehicle craft")
 		):
 			_stepper = _native

@@ -1,6 +1,6 @@
 extends Node3D
 
-## A vehicle's sounds, as a child of its node: engine, track, tyre, water and afterburner loops driven by how it moves,
+## A vehicle's sounds, as a child of its node: engine, rotor, track, tyre, water and afterburner loops driven by how it moves,
 ## and one-shots for what happens to it (guns, reload, damage, start, stop, doors, horn, flyby). Streams come from the
 ## definition's [code]meta.audio[/code]; a missing one is silence, not an error. The game reports what it sees once a
 ## drawn frame ([method update], [method set_ground], [method observe_ammo], ...) and this decides what is heard.
@@ -14,13 +14,13 @@ const CAB_BUS := &"VehicleCab"
 const CAB_CUTOFF_HZ := 1400.0
 const CAB_DB := -4.0
 ## Loop keys, in the order their players are kept.
-const LOOPS: Array[StringName] = [&"engine_idle", &"engine_load", &"tracks", &"tyres_road", &"tyres_dirt", &"water", &"afterburner"]
+const LOOPS: Array[StringName] = [&"engine_idle", &"engine_load", &"tracks", &"tyres_road", &"tyres_dirt", &"water", &"afterburner", &"rotor"]
 ## key -> (unit size, max distance, gain dB): how far each carries. Unlisted keys use [constant NEAR].
 const FALLOFF: Dictionary[StringName, Vector3] = {
 	&"engine_idle": Vector3(9.0, 250.0, -3.0), &"engine_load": Vector3(12.0, 350.0, 0.0),
 	&"tracks": Vector3(9.0, 200.0, -2.0), &"tyres_road": Vector3(6.0, 120.0, -6.0),
 	&"tyres_dirt": Vector3(6.0, 120.0, -5.0), &"water": Vector3(8.0, 160.0, -4.0),
-	&"afterburner": Vector3(40.0, 1500.0, 0.0), &"flyby": Vector3(40.0, 1200.0, 2.0),
+	&"afterburner": Vector3(40.0, 1500.0, 0.0), &"rotor": Vector3(25.0, 900.0, 1.0), &"flyby": Vector3(40.0, 1200.0, 2.0),
 	&"cannon": Vector3(40.0, 1200.0, 4.0), &"missile": Vector3(30.0, 900.0, -6.0),
 	&"mg": Vector3(20.0, 600.0, -9.0), &"horn": Vector3(20.0, 500.0, 0.0),
 	&"start": Vector3(10.0, 250.0, 0.0), &"stop": Vector3(10.0, 250.0, -2.0),
@@ -44,6 +44,7 @@ var _shots: Array[AudioStreamPlayer3D] = []
 var _next := 0
 var _rev := 0.0
 var _spool := 0.0
+var _rotor := 0.0
 var _was_running := false
 var _seen := false
 var _speed := 0.0
@@ -94,6 +95,7 @@ func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 		_one_shot(&"start" if running else &"stop")
 	elif not _seen and running:
 		_spool = 1.0
+		_rotor = 1.0
 	_was_running = running
 	_seen = true
 	# The loops come up under the starter and die under the run-down.
@@ -105,6 +107,10 @@ func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	_drive(0, on, (1.0 - _rev * (0.8 if loaded else 0.0)) * _spool, 0.9 + _rev * 0.4)
 	_drive(1, on, _rev * _spool, 0.75 + _rev * 0.75)
 	_roll(fast)
+	if _loops[7] != null:
+		# A rotor turns up and runs down far slower than its engine, at the rates the animator draws it.
+		_rotor = move_toward(_rotor, 1.0 if running else 0.0, step * (Animator.ScriptAnim.ROTOR_UP if running else Animator.ScriptAnim.ROTOR_DOWN))
+		_drive(7, _rotor > 0.0, _rotor, 0.45 + _rotor * 0.55)
 	var burning := running and pedal > 0.5 and fast > top_speed * 0.6
 	_drive(6, burning, clampf(fast / top_speed, 0.0, 1.0), 0.9 + _rev * 0.2)
 	_damage_wait = maxf(_damage_wait - step, 0.0)
