@@ -12,7 +12,7 @@ var heave_damping: float = 0.7
 ## Forward drag per kilogram per (m/s)^2; sets the top speed. Sideways is six times it.
 var forward_drag: float = 0.0012
 ## Rotor speed gained and lost per second, of 1.
-var spool_up: float = 0.25
+var spool_up: float = 0.3
 var spool_down: float = 0.12
 var pitch_rate_deg: float = 45.0
 var roll_rate_deg: float = 70.0
