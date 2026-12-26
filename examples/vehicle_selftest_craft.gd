@@ -141,6 +141,15 @@ func _make(kind: String, at: Vector3, tuning: Dictionary, numbers: Dictionary = 
 	return _spawner.spawn(def.id, at)
 
 
+## The project settings can name another default gravity than the space was made with: the craft goes by the body's own.
+func _feels(vehicle: GSVehicleInstance, what: String) -> void:
+	vehicle.chassis.set("_gravity", 20.0)
+	await _drive(vehicle, GSVehicleCommand.make(0.0, 0.0, 0.0), 1)
+	var body := vehicle.body()
+	var held := float(vehicle.chassis.get("_gravity")) * body.gravity_scale
+	t._check(is_equal_approx(held, body.get_gravity().length()) and held > 0.0, "%s goes by the gravity it falls at" % what, "%.2f m/s2" % held)
+
+
 func _drive(vehicle: GSVehicleInstance, command: GSVehicleCommand, ticks: int) -> void:
 	var chassis := vehicle.chassis as GSVehicleChassis
 	for i in ticks:
@@ -166,6 +175,7 @@ func _test_tracked() -> void:
 	await _drive(tank, GSVehicleCommand.make(0.5, 1.0, 0.5), 30)
 	turned = rad_to_deg(heading.signed_angle_to(-body.global_transform.basis.z, Vector3.UP))
 	t._check(turned < -4.0 and tank.forward_speed() < speed, "steers while it brakes", "%.1f degrees, %.1f m/s" % [turned, tank.forward_speed()])
+	await _feels(tank, "a tank")
 	_spawner.remove(tank.instance_id)
 	t._done()
 
@@ -198,6 +208,7 @@ func _test_bike() -> void:
 	await _drive(bike, command, 60)
 	nose = rad_to_deg(asin(-body.global_transform.basis.z.y))
 	t._check(absf(nose) < 8.0, "and does not wheelie standing still", "%.1f degrees" % nose)
+	await _feels(bike, "a bike")
 	_spawner.remove(bike.instance_id)
 	t._done()
 
@@ -215,6 +226,7 @@ func _test_boat() -> void:
 	await _drive(boat, GSVehicleCommand.make(0.0, 0.0, 0.0), 300)
 	var up := boat.body().global_transform.basis.y.y
 	t._check(up > 0.9, "a capsized one rights itself", "up %.2f" % up)
+	await _feels(boat, "a boat")
 	_spawner.remove(boat.instance_id)
 
 	var beached := _make("boat", Vector3(4010, 0.5, 0), tuning)
@@ -261,6 +273,7 @@ func _test_jet() -> void:
 	for i in 30:
 		jet.chassis.call(&"drive", null, TICK)
 	t._check(float(jet.chassis.call(&"lever")) < maxf(lever, 0.001), "an empty jet's lever comes back to idle", "%.2f" % lever)
+	await _feels(jet, "a jet")
 	_spawner.remove(jet.instance_id)
 
 	var wreck := _make("jet", Vector3(4030, 0.6, 100), {"mass": 400.0}, {})

@@ -128,6 +128,7 @@ func _ticks_whole() -> bool:
 
 # hot-script: gathers the command for the one call into Rust.
 func drive(command: GSVehicleCommand, delta: float) -> void:
+	_feel_gravity()
 	var alive := vehicle != null and vehicle.is_alive() and tunables != null and vehicle.body() != null
 	var whole := alive and _ticks_whole()
 	if whole != _crash_native:
@@ -153,6 +154,17 @@ func drive(command: GSVehicleCommand, delta: float) -> void:
 	# Last: a crash can destroy the vehicle, and nothing here may touch it after that.
 	if out[5] > 0.0:
 		impacted.emit(out[5], (out[5] - crash_speed) * crash_damage)
+
+
+## Springs, tyres, wings, floats and rotors work against what the body really falls at: a game may write another default
+## gravity to the project settings after the space was made. Before the body's first step it feels none, and the setting stands.
+func _feel_gravity() -> void:
+	var body := vehicle.body() if vehicle != null else null
+	if body == null or body.gravity_scale <= 0.0:
+		return
+	var felt := body.get_gravity().length()
+	if felt > 0.0:
+		_gravity = felt / body.gravity_scale
 
 
 ## Script and Rust each remember the last tick for the crash check; the one taking over starts afresh, or the speed
