@@ -5,9 +5,9 @@ extends RefCounted
 ## swapped for it, on a copy of the material. No `class_name`: preload this by path.
 
 const TIERS: Array[String] = ["low", "medium", "high", "very_high", "ultra"]
-## The tier for each step of the stock `texture_quality` setting (0 to 3): the top step is the
-## sharpest set, so "very_high" is only picked by name.
-const SETTING_TIERS: Array[String] = ["low", "medium", "high", "ultra"]
+## The tier for each step of the stock `texture_quality` setting. 3 was "ultra" before
+## "very_high" had a value, and saved settings hold it, so "very_high" is 4.
+const SETTING_TIERS: Array[String] = ["low", "medium", "high", "ultra", "very_high"]
 const COPY_META := &"gs_vehicle_tier"
 const FOLLOWER := "TextureFollower"
 const SLOTS: Array[StringName] = [

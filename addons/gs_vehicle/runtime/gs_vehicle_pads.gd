@@ -45,6 +45,8 @@ const WATER_KINDS: Array[String] = ["water", "boat"]
 const AIR_KINDS: Array[String] = ["air", "plane", "jet", "helicopter", "heli"]
 ## Seconds the player count has to stay across a pad's limit before the pad changes its mind.
 const HOLD_SEC := 10.0
+## Before the instance id in the pad id of one of [method strays].
+const STRAY_PREFIX := "stray:"
 
 var spawner: GSVehicleSpawner = null
 
@@ -168,6 +170,19 @@ func pads() -> Array[Dictionary]:
 	return out
 
 
+## The vehicles whose pad moved or went while somebody rode in them, as {id, vehicle}: a host
+## that mirrors [method pads] mirrors these too, or its players lose the vehicle they sit in.
+## [method vehicle_of] takes the id. New ones only come with a new [member revision].
+# hot-script: runs once for each pad edit, never per tick
+func strays() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for id: int in _strays:
+		var vehicle := spawner.get_vehicle(id) if spawner != null else null
+		if vehicle != null:
+			out.append({"id": STRAY_PREFIX + str(id), "vehicle": String(vehicle.def.id)})
+	return out
+
+
 ## The types a `random` pad chooses between: the spawner's enabled, installed catalogue vehicles
 ## that fit its category and its spot, so a new type needs nothing here.
 # hot-script: when a random pad is put in force, never per tick
@@ -255,9 +270,14 @@ func _wanted(state: Dictionary, delta: float) -> bool:
 	return state["on"]
 
 
-## The vehicle pad [param pad_id] has out, or null.
+## The vehicle pad [param pad_id] has out (or the one of [method strays] by that id), or null.
 func vehicle_of(pad_id: String) -> GSVehicleInstance:
-	return _vehicle(_pads[pad_id]) if _pads.has(pad_id) else null
+	if _pads.has(pad_id):
+		return _vehicle(_pads[pad_id])
+	if spawner == null or not pad_id.begins_with(STRAY_PREFIX):
+		return null
+	var id := pad_id.trim_prefix(STRAY_PREFIX).to_int()
+	return spawner.get_vehicle(id) if _strays.has(id) else null
 
 
 ## Why [param rider_id] may not get into [param vehicle], or "".

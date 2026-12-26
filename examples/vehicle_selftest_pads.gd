@@ -4,6 +4,7 @@ extends RefCounted
 
 const Pads := preload("res://addons/gs_vehicle/runtime/gs_vehicle_pads.gd")
 const Providers := preload("res://addons/gs_vehicle/core/gs_vehicle_providers.gd")
+const Textures := preload("res://addons/gs_vehicle/client/gs_vehicle_textures.gd")
 
 var t: Node
 
@@ -23,6 +24,8 @@ func test_providers() -> void:
 	t._check(cat.get_vehicle(&"tank").scene_path == "res://fixtures/car.tscn", "and an id used twice stays with the first")
 	t._check(Providers.credits("res://fixtures/providers") == ["alpha"], "with their credits")
 	t._check(Providers.catalogue("res://fixtures/nothing").size() == 0, "no provider is an empty catalogue, not an error")
+	t._check(range(5).map(Textures.for_setting) == ["low", "medium", "high", "ultra", "very_high"],
+		"every texture tier has a quality setting, and a saved 3 is still ultra")
 
 	t._done()
 
@@ -129,11 +132,15 @@ func _moved_while_driven(pads: Node, spawner: GSVehicleSpawner) -> void:
 	pads.step(10.0)
 	t._check(driven.is_alive() and pads.vehicle_of("a") != null and pads.vehicle_of("a") != driven,
 		"a driven vehicle stays with its driver when its pad moves, and the pad refills")
+	var strays: Array = pads.strays()
+	t._check(strays.size() == 1 and strays[0]["vehicle"] == String(driven.def.id) and pads.vehicle_of(strays[0]["id"]) == driven,
+		"and a host that mirrors the pads can still find it")
 	spawner.ride.exit(driven, &"alice", true)
 	pads.step(2.0)
 	t._check(driven.is_alive(), "left, it is given its time")
 	pads.step(2.0)
 	t._check(not driven.is_alive() and spawner.world_count() == 1, "and then goes: no vehicle without a pad is left behind")
+	t._check(pads.strays().is_empty() and pads.vehicle_of(strays[0]["id"]) == null, "nor listed")
 
 	var over: GSVehicleInstance = pads.vehicle_of("a")
 	over.body().global_basis = Basis(Vector3.FORWARD, PI)

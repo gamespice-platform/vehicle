@@ -37,7 +37,7 @@ The type is picked from the spawner's enabled, installed catalogue when the pad 
 
 ## Player count
 
-The host sets `players_fn`; who counts (bots or not) is its setting. The first look with somebody in decides at once; after that the count has to stay across a limit for 10 s (`HOLD_SEC`). A pad that goes off takes its empty vehicle: at once on the pad, after `abandon_sec` elsewhere. A vehicle somebody is in is never taken.
+The host sets `players_fn`; who counts (bots or not) is its setting. The first look with somebody in decides at once; after that the count has to stay across a limit for 10 s (`HOLD_SEC`). A pad that goes off takes its empty vehicle: at once on the pad, after `abandon_sec` elsewhere. A vehicle somebody is in is never taken: if its pad is edited or deleted meanwhile it stays in the world as a stray (`strays()`, ids starting `stray:`) until it is left, so a host that shows pads to clients sends `pads()` and `strays()`.
 
 ## Removing a map's own pads
 

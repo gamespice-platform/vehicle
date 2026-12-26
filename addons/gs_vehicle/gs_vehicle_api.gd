@@ -44,5 +44,6 @@ extends RefCounted
 #     stream_of, played; SFX bus); GSVehicleExplosion.spawn takes a sound.
 # 16: the helicopter (runtime/gs_vehicle_heli.gd, GSVehiclePhysics.heli, the "rotor" anim source).
 # 17: GSVehicleCamera.kick (the view jumps as a gun fires).
-const LEVEL := 17
+# 18: GSVehiclePads.strays (ridden vehicles whose pad moved or went), found by vehicle_of too.
+const LEVEL := 18
 const OLDEST := 1
