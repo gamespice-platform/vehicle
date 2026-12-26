@@ -151,7 +151,7 @@ func _flight(centre: Vector2, k: float) -> void:
 		draw_rect(box, ink, false, 1.0 * k)
 		_text(box.position + Vector2(6.0, 18.0) * k, "%d%%" % int(float(_state["collective"]) * 100.0), k, ink)
 	if _state.has("heading"):
-		_compass(Vector2(centre.x, 40.0 * k), float(_state["heading"]), k)
+		_compass(Vector2(centre.x, 88.0 * k), float(_state["heading"]), k)
 	# Bank scale: ticks over the centre and a pointer that rolls with the airframe.
 	draw_arc(centre, 190.0 * k, -PI * 0.5 - PI / 3.0, -PI * 0.5 + PI / 3.0, 32, Color(ink, 0.4), 1.0 * k)
 	for tick in range(-2, 3):
