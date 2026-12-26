@@ -171,6 +171,11 @@ func _set_rear_grip(held: bool) -> void:
 		wheel.wheel_friction_slip = grip * float(_wheel_grip.get(wheel, 1.0))
 
 
+# hot-script: a constant per chassis class
+func parks_on_brake() -> bool:
+	return true
+
+
 func _drive(command: GSVehicleCommand, _delta: float) -> void:
 	var body := vehicle.node as VehicleBody3D
 

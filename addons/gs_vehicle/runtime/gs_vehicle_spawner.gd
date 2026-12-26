@@ -37,6 +37,8 @@ extends "gs_vehicle_lookup.gd"
 ## [/codeblock]
 
 const CHANNEL := "vehicle"
+## Below this forward speed, in m/s, an empty vehicle on wheels is braked.
+const PARK_SPEED := 2.0
 
 signal spawned(vehicle: GSVehicleInstance)
 
@@ -145,21 +147,35 @@ func tick(delta: float) -> void:
 		if not vehicle.is_alive() or vehicle.chassis == null:
 			continue
 
-		# A vehicle with nobody driving it still gets a tick, with no command: it has
-		# to coast, roll down hills and be stopped by its own brakes. Skipping empty
-		# vehicles is what gives a parked car that ignores gravity on a slope.
-		var command := vehicle.command if vehicle.driver() != &"" else null
-
-		# An autopilot only drives what nobody is driving. A person in the seat wins,
-		# because a passenger climbing into a convoy lorry taking it over is the only
-		# behaviour that does not need explaining to a player.
-		if command == null and vehicle.autopilot != null:
-			command = vehicle.autopilot.drive(vehicle, delta)
+		var command := _command_for(vehicle, delta)
 
 		_batch.drive(vehicle.chassis as GSVehicleChassis, command, delta)
 
 	_batch.flush(delta)
 	_stepping = false
+
+
+## The command [param vehicle] is driven by this tick; null for nobody's.
+# hot-script: picks one command per vehicle; the drive it feeds is native
+func _command_for(vehicle: GSVehicleInstance, delta: float) -> GSVehicleCommand:
+	# A vehicle with nobody driving it still gets a tick: it has to coast, roll down
+	# hills and be stopped by its own brakes. Skipping empty vehicles is what gives a
+	# parked car that ignores gravity on a slope.
+	if vehicle.driver() != &"":
+		return vehicle.command
+
+	# An autopilot only drives what nobody is driving. A person in the seat wins,
+	# because a passenger climbing into a convoy lorry taking it over is the only
+	# behaviour that does not need explaining to a player.
+	if vehicle.autopilot != null:
+		return vehicle.autopilot.drive(vehicle, delta)
+
+	# Nobody aboard and all but still: the foot brake holds it, or a motorcycle left on
+	# a slope rolls until it finds the sea. One still moving coasts.
+	if (vehicle.chassis as GSVehicleChassis).parks_on_brake() and absf(vehicle.forward_speed()) < PARK_SPEED:
+		return _parked
+
+	return null
 
 
 ## Hands a vehicle the driver's latest input.
@@ -544,6 +560,7 @@ func _evacuate(vehicle: GSVehicleInstance) -> void:
 var _stepping := false
 
 var _batch := GSVehicleBatch.new()
+var _parked := GSVehicleCommand.make(0.0, 0.0, 1.0)
 
 ## Exits, destructions and removals that arrived between ticks, in arrival order.
 var _deferred: Array[Dictionary] = []

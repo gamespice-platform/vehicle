@@ -365,6 +365,18 @@ func _test_slope() -> void:
 		t._check(crept < 0.1, "a %s stays where it is" % kind, "%.3f m in 3 s" % crept)
 		_spawner.remove(parked.instance_id)
 		await t.get_tree().physics_frame
+	var empty := _make("bike", Vector3(6000, 1.2, 0), {"mass": 400.0, "brake_force": 3000.0, "suspension_travel": 0.3})
+	empty.body().global_transform.basis = hill.global_transform.basis
+	var left_at := Vector3.ZERO
+	for i in 270:
+		_spawner.tick(TICK)
+		await t.get_tree().physics_frame
+		if i == 89:
+			left_at = empty.position()
+	var rolled := empty.position().distance_to(left_at)
+	t._check(rolled < 0.1, "a bike nobody is on holds the slope", "%.3f m in 3 s" % rolled)
+	_spawner.remove(empty.instance_id)
+	await t.get_tree().physics_frame
 	hill.queue_free()
 	t._done()
 

@@ -174,6 +174,12 @@ func _advance_steering(wanted: float, delta: float) -> void:
 
 # --- Subclass interface -------------------------------------------------------
 
+## Whether only the foot brake keeps this vehicle still with nobody aboard.
+# hot-script: a constant per chassis class
+func parks_on_brake() -> bool:
+	return false
+
+
 ## Called once, after the body is in the world and the tunables are on it.
 func _setup() -> GSResult:
 	return GSResult.success(null)

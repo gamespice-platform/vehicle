@@ -15,6 +15,11 @@ func _kind() -> int:
 	return 1
 
 
+# hot-script: a constant per chassis class
+func parks_on_brake() -> bool:
+	return true
+
+
 func _stock_script() -> Script:
 	return load("res://addons/gs_vehicle/runtime/gs_vehicle_bike.gd")
 
