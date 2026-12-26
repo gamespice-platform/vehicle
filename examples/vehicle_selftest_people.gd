@@ -8,6 +8,12 @@ const Walker := preload("res://addons/gs_vehicle/crew/gs_vehicle_walker.gd")
 var t: Node
 
 
+## A game's own rule for who is hit: the first one listed, wherever they stand.
+class FirstListed extends RunOver:
+	func _sweep(_inverse: Transform3D, _velocity: Vector3, _hull: AABB, _middle: Vector3, _ids: PackedInt64Array, _feet: PackedVector3Array, _delta: float) -> PackedInt32Array:
+		return PackedInt32Array([0])
+
+
 func _init(suite: Node) -> void:
 	t = suite
 
@@ -46,6 +52,8 @@ func test_run_over() -> void:
 	body.linear_velocity = Vector3.FORWARD * 200.0
 	var passed := nose + Vector3.BACK * 1.0
 	t._check(people.step(fast, ids, PackedVector3Array([passed, tail]), 0.016) == 1, "a hull that moved metres in a tick still hits")
+	var own := FirstListed.new()
+	t._check(own.step(fast, ids, PackedVector3Array([tail + Vector3.BACK * 50.0, tail]), 0.016) == 1 and own.hit_ids[0] == 7, "a script with its own sweep is used, native or not")
 
 	spawner.queue_free()
 	t._done()

@@ -22,7 +22,7 @@ const AnimTests := preload("vehicle_selftest_anim.gd")
 const PeopleTests := preload("vehicle_selftest_people.gd")
 const RideTests := preload("vehicle_selftest_ride.gd")
 
-const CHECKS := 412
+const CHECKS := 413
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that

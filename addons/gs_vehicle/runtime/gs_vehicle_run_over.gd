@@ -47,7 +47,9 @@ var _reach := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
 
 
 func _init() -> void:
-	if ClassDB.class_exists(NATIVE_CLASS):
+	# A subclass with a _sweep of its own keeps it.
+	if ClassDB.class_exists(NATIVE_CLASS) and not GSNativeHooks.overridden(self,
+			load("res://addons/gs_vehicle/runtime/gs_vehicle_run_over.gd"), ["_sweep"], "vehicle run over"):
 		_solver = ClassDB.instantiate(NATIVE_CLASS)
 
 

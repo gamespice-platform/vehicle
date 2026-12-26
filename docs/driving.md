@@ -119,7 +119,6 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 - **No pathfinding for the driver.**
 - **No damage model beyond a single health number.** Deformation, per-panel damage and wheels that come off are a game's; GameSpice Combat is where a weapon lives.
 - **No fuel, no gearbox.** Each is a game's, and each would be a number in `meta` rather than a fork.
-- **No helicopter chassis.** A rotor craft is a `GSVehicleChassis` subclass by path, as mg-smash-copter's is.
 - **No towing, no trailers, no vehicles carrying vehicles.** A joint between two rigid bodies is a physics problem the seats layer has nothing to say about.
 - **No 2D.** Everything here is `Vector3`.
 
