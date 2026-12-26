@@ -35,7 +35,19 @@ func drive(command: GSVehicleCommand, delta: float) -> void:
 	if command == null:
 		command = GSVehicleCommand.new()
 		command.throttle = -1.0
+	_feel_gravity()
 	super.drive(command, delta)
+
+
+## The rotor lifts against what the body really falls at: a game may write another default gravity to the project
+## settings after the space was made, and a helicopter lifting against that one cannot come down.
+func _feel_gravity() -> void:
+	var body := vehicle.body() if vehicle != null else null
+	if body == null or body.gravity_scale <= 0.0:
+		return
+	var felt := body.get_gravity().length()
+	if felt > 0.0:
+		_gravity = felt / body.gravity_scale
 
 
 ## Rotor speed, 0..1.

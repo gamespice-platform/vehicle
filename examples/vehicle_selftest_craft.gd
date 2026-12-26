@@ -314,6 +314,12 @@ func _test_heli() -> void:
 	await _drive(heli, pedal, 60)
 	var turned := rad_to_deg(heading.signed_angle_to(-body.global_transform.basis.z, Vector3.UP))
 	t._check(turned < -20.0, "turns right on the right pedal", "%.1f degrees" % turned)
+	# The project settings can name another default gravity than the space was made with: the body feels the space's.
+	heli.chassis.set("_gravity", 20.0)
+	body.linear_velocity = Vector3.ZERO
+	await _drive(heli, GSVehicleCommand.make(-1.0, 0.0, 0.0), 90)
+	t._check(body.linear_velocity.y < -1.0, "comes down on the collective whatever the project settings say", "%.2f m/s" % body.linear_velocity.y)
+	await _drive(heli, GSVehicleCommand.make(0.0, 0.0, 0.0), 120)
 	t._check(hurt.is_empty(), "with no damage so far", str(hurt))
 	body.global_position = Vector3(3975, 25.0, -200)
 	body.global_transform.basis = Basis.IDENTITY
