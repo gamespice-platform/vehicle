@@ -75,3 +75,4 @@ func test_crew_native() -> void:
 	turret.node.queue_free()
 	t._check((drives[0] == drives[1] or not here) and states.size() == 4, "drives the same, bit for bit", "%d states" % states.size())
 	t._check((aims[0] == aims[1] or not here) and fired.size() == 2, "aims and holds fire the same")
+	t._done()
