@@ -4,7 +4,11 @@ extends Node
 ## [GSVehicleSpawner].
 ##
 ## A pad is [code]{id, vehicle, pos: [x, y, z], yaw (degrees), team ("" = anyone),
-## respawn_sec, abandon_sec, enabled}[/code]. It puts a new vehicle out
+## respawn_sec, abandon_sec, enabled, min_players, max_players (0 = no limit), category}[/code]
+## (docs/pads.md). [code]vehicle[/code] may be [code]random[/code]: a catalogue type that fits
+## [code]category[/code] and the spot, picked when the pad is put in force. A pad whose player
+## range [member players_fn] has been outside for [constant HOLD_SEC] is emptied, never of a
+## vehicle somebody is in. It puts a new vehicle out
 ## [code]respawn_sec[/code] after the last one is gone, takes back an empty one that has been
 ## [constant AWAY] metres from the pad, or upside down, for [code]abandon_sec[/code]
 ## (0 = never), and with a team set only that team gets in. A pad somebody or another vehicle
@@ -33,6 +37,14 @@ const USER_ROOT := "user://world_edits"
 ## The space over a pad, turned with it, that has to be free of players and vehicles.
 const CLEAR_SIZE := Vector3(3.0, 2.0, 5.0)
 const CLEAR_HEIGHT := 1.1
+## A pad's `vehicle` for "any type that fits".
+const RANDOM := "random"
+const CATEGORIES: Array[String] = ["", "land", "water", "air", "any"]
+## Catalogue categories that only work on water, and that fly; any other is a land vehicle.
+const WATER_KINDS: Array[String] = ["water", "boat"]
+const AIR_KINDS: Array[String] = ["air", "plane", "jet", "helicopter", "heli"]
+## Seconds the player count has to stay across a pad's limit before the pad changes its mind.
+const HOLD_SEC := 10.0
 
 var spawner: GSVehicleSpawner = null
 
@@ -43,12 +55,21 @@ var team_of: Callable = Callable()
 ## pad's vehicle and puts no team on new ones. Unset means they are.
 var teams_on: Callable = Callable()
 
+## Callable() -> int: the players a pad's `min_players`/`max_players` count. Unset ignores both.
+var players_fn: Callable = Callable()
+
+## Callable(pos: Vector3) -> bool: whether a pad there is on water. Unset knows of no water.
+var water_fn: Callable = Callable()
+
+## Picks `random` pads' types.
+var rng := RandomNumberGenerator.new()
+
 var enabled := false
 
 ## Goes up with every [method apply], so a host that mirrors the pads knows to look again.
 var revision := 0
 
-## Pad id -> {pad, vehicle (instance id, 0 = none), wait, away}.
+## Pad id -> {pad, type, vehicle (instance id, 0 = none), wait, away, on, turn}.
 var _pads: Dictionary = {}
 
 ## Instance id -> {away, limit}: vehicles somebody was in when their pad moved or went.
@@ -57,6 +78,10 @@ var _strays: Dictionary = {}
 var _timer: Timer = null
 var _hooked: GSVehicleSpawner = null
 var _next_check: Callable = Callable()
+
+
+func _init() -> void:
+	rng.randomize()
 
 
 ## Puts [param list] in force over whatever was there. A pad that moved, turned or changed
@@ -78,11 +103,16 @@ func apply(list: Array) -> void:
 			GSLog.warn("vehicle", "two vehicle pads use one id; the first is kept", {"id": id})
 			continue
 
-		var state: Dictionary = _pads.get(id, {"vehicle": 0, "wait": 0.0, "away": 0.0})
+		var state: Dictionary = _pads.get(id, {"type": "", "vehicle": 0, "wait": 0.0, "away": 0.0, "on": null, "turn": 0.0})
 		var old: Dictionary = state.get("pad", {})
 		var moved: bool = not old.is_empty() and (old["vehicle"] != pad["vehicle"]
-			or old["pos"] != pad["pos"] or old["yaw"] != pad["yaw"])
+			or old["pos"] != pad["pos"] or old["yaw"] != pad["yaw"] or old["category"] != pad["category"])
 		state["pad"] = pad
+		# A random pad keeps its pick until it is edited, so a host's mirrors stay true.
+		if old.is_empty() or moved or str(state["type"]).is_empty():
+			state["type"] = _pick(pad)
+		if not old.is_empty() and (old["min_players"] != pad["min_players"] or old["max_players"] != pad["max_players"]):
+			state["on"] = null
 
 		if state["vehicle"] != 0 and (moved or not pad["enabled"]):
 			_let_go(state)
@@ -115,6 +145,7 @@ func set_enabled(on: bool) -> void:
 			var id: int = state["vehicle"]
 			state["vehicle"] = 0
 			state["wait"] = 0.0
+			state["on"] = null
 			if id != 0 and spawner != null:
 				spawner.remove(id)
 		for id: int in _strays.keys():
@@ -128,8 +159,100 @@ func set_enabled(on: bool) -> void:
 func pads() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for state: Dictionary in _pads.values():
-		out.append((state["pad"] as Dictionary).duplicate())
+		var pad: Dictionary = (state["pad"] as Dictionary).duplicate()
+		# `vehicle` is what the pad puts out, so a host never has to know about random.
+		if pad["vehicle"] == RANDOM and not str(state["type"]).is_empty():
+			pad["vehicle"] = state["type"]
+			pad["random"] = true
+		out.append(pad)
 	return out
+
+
+## The types a `random` pad chooses between: the spawner's enabled, installed catalogue vehicles
+## that fit its category and its spot, so a new type needs nothing here.
+# hot-script: when a random pad is put in force, never per tick
+func choices(pad: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+
+	if spawner == null or spawner.catalogue == null:
+		return out
+
+	var wet: bool = water_fn.is_valid() and bool(water_fn.call(pad["pos"]))
+	var category: String = pad["category"]
+
+	for def: GSVehicleDef in spawner.catalogue.vehicles:
+		if def == null or not def.enabled or not ResourceLoader.exists(def.scene_path):
+			continue
+
+		var kind := domain_of(def)
+		# A boat only on water, land vehicles never on it, aircraft only when asked for.
+		var fits: bool
+		match kind:
+			"water":
+				fits = wet and category in ["", "water", "any"]
+			"air":
+				fits = category in ["air", "any"]
+			_:
+				fits = category == "land" or (not wet and category in ["", "any"])
+
+		if fits:
+			out.append(String(def.id))
+
+	return out
+
+
+## "water", "air" or "land": where [param def] works.
+static func domain_of(def: GSVehicleDef) -> String:
+	var category := String(def.category).to_lower()
+
+	if bool(def.meta.get("water_only", false)) or category in WATER_KINDS:
+		return "water"
+
+	return "air" if bool(def.meta.get("flies", false)) or category in AIR_KINDS else "land"
+
+
+# hot-script: when a pad is put in force, never per tick
+func _pick(pad: Dictionary) -> String:
+	if pad["vehicle"] != RANDOM:
+		return pad["vehicle"]
+
+	var pool := choices(pad)
+
+	if pool.is_empty():
+		GSLog.warn("vehicle", "no vehicle type fits a random pad", {"id": pad["id"], "category": pad["category"]})
+		return ""
+
+	return pool[rng.randi_range(0, pool.size() - 1)]
+
+
+## Whether the player count has [param state]'s pad on, [param delta] seconds after the last look.
+# hot-script: a few map pads looked at twice a second, never per tick
+func _wanted(state: Dictionary, delta: float) -> bool:
+	var pad: Dictionary = state["pad"]
+	var low: int = pad["min_players"]
+	var high: int = pad["max_players"]
+
+	if (low <= 0 and high <= 0) or not players_fn.is_valid():
+		return true
+
+	var count := int(players_fn.call())
+	var fits := count >= low and (high <= 0 or count <= high)
+
+	if state["on"] == null:
+		# Nobody in yet: the first to join decides it at once, not after the hold.
+		if count <= 0:
+			return low <= 0
+		state["on"] = fits
+		state["turn"] = 0.0
+	elif fits == state["on"]:
+		state["turn"] = 0.0
+	else:
+		state["turn"] = float(state["turn"]) + delta
+		if state["turn"] >= HOLD_SEC:
+			state["on"] = fits
+			state["turn"] = 0.0
+
+	return state["on"]
 
 
 ## The vehicle pad [param pad_id] has out, or null.
@@ -173,9 +296,11 @@ func step(delta: float) -> void:
 		if not pad["enabled"]:
 			continue
 
+		var wanted := _wanted(state, delta)
+
 		if state["vehicle"] == 0:
 			state["wait"] = float(state["wait"]) - delta
-			if state["wait"] <= 0.0 and _is_clear(pad):
+			if wanted and state["wait"] <= 0.0 and _is_clear(pad):
 				_fill(state)
 			continue
 
@@ -188,14 +313,26 @@ func step(delta: float) -> void:
 			spawner.remove(gone)
 			continue
 
-		if pad["abandon_sec"] <= 0.0 or not vehicle.is_empty() or (
-				vehicle.position().distance_to(pad["pos"]) <= AWAY and not vehicle.is_inverted()):
+		var home: bool = vehicle.position().distance_to(pad["pos"]) <= AWAY and not vehicle.is_inverted()
+
+		# Fewer (or more) players than the pad is for: an empty one on the pad goes now, one
+		# left elsewhere after its usual time, one somebody is in stays theirs.
+		if not wanted and vehicle.is_empty() and home:
+			_let_go(state)
+			state["wait"] = 0.0
+			continue
+
+		var limit: float = pad["abandon_sec"]
+		if limit <= 0.0 and not wanted:
+			limit = ABANDON_SEC
+
+		if limit <= 0.0 or not vehicle.is_empty() or home:
 			state["away"] = 0.0
 			continue
 
 		state["away"] = float(state["away"]) + delta
 
-		if state["away"] >= pad["abandon_sec"]:
+		if state["away"] >= limit:
 			_let_go(state)
 			# Refilled at the next look, once the old body has left the space.
 			state["wait"] = 0.0
@@ -267,6 +404,7 @@ static func normalize(raw: Variant) -> Dictionary:
 		return {}
 
 	var on: Variant = d.get("enabled", true)
+	var category := _text(d.get("category")).to_lower()
 
 	return {
 		"id": id,
@@ -277,6 +415,9 @@ static func normalize(raw: Variant) -> Dictionary:
 		"respawn_sec": maxf(_number(d.get("respawn_sec"), RESPAWN_SEC), 0.0),
 		"abandon_sec": maxf(_number(d.get("abandon_sec"), ABANDON_SEC), 0.0),
 		"enabled": not (on is bool or on is float or on is int) or bool(on),
+		"min_players": maxi(int(_number(d.get("min_players"), 0.0)), 0),
+		"max_players": maxi(int(_number(d.get("max_players"), 0.0)), 0),
+		"category": category if category in CATEGORIES else "",
 	}
 
 
@@ -360,8 +501,13 @@ func _refresh() -> void:
 # hot-script: a few map pads looked at twice a second or on an event, never per tick
 func _fill(state: Dictionary) -> void:
 	var pad: Dictionary = state["pad"]
+
+	if str(state["type"]).is_empty():
+		state["wait"] = maxf(pad["respawn_sec"], 5.0)
+		return
+
 	# One owner per pad: the spawner's per-player budget is not the map's.
-	var vehicle := spawner.spawn(StringName(pad["vehicle"]), pad["pos"], StringName("pad:%s" % pad["id"]),
+	var vehicle := spawner.spawn(StringName(state["type"]), pad["pos"], StringName("pad:%s" % pad["id"]),
 		Basis(Vector3.UP, deg_to_rad(pad["yaw"])))
 
 	if vehicle == null:

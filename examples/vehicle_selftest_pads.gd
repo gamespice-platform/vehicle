@@ -110,6 +110,8 @@ func test_pads_edited() -> void:
 	await _blocked_then_clear(pads)
 	_put_back(pads, spawner)
 	_bad_data(pads)
+	_scaled(pads, spawner)
+	_random(pads, spawner)
 
 	pads.free()
 	spawner.queue_free()
@@ -193,3 +195,66 @@ func _bad_data(pads: Node) -> void:
 	t._check(Pads.read_world(world).size() == 2, "and the editor's pads file beside it wins")
 	DirAccess.remove_absolute(world)
 	DirAccess.remove_absolute(side)
+
+
+func _scaled(pads: Node, spawner: GSVehicleSpawner) -> void:
+	pads.apply([])
+	pads.set_enabled(true)
+	var count := [2]
+	pads.players_fn = func() -> int: return count[0]
+	var big := {"id": "big", "vehicle": "jeep", "pos": [300, 1, 0], "min_players": 4, "respawn_sec": 1}
+	var small := {"id": "small", "vehicle": "jeep", "pos": [320, 1, 0], "max_players": 3}
+	pads.apply([big, small])
+	pads.step(0.5)
+	t._check(pads.vehicle_of("big") == null and pads.vehicle_of("small") != null, "a pad's player range decides it at once")
+	count[0] = 4
+	pads.step(Pads.HOLD_SEC - 1.0)
+	count[0] = 3
+	pads.step(0.5)
+	count[0] = 4
+	pads.step(Pads.HOLD_SEC - 1.0)
+	t._check(pads.vehicle_of("big") == null and pads.vehicle_of("small") != null, "a count going to and fro changes nothing")
+	var driven: GSVehicleInstance = pads.vehicle_of("small")
+	spawner.ride.enter(driven, &"alice")
+	pads.step(1.0)
+	t._check(pads.vehicle_of("big") != null, "held over the limit, the bigger match's pad fills")
+	t._check(pads.vehicle_of("small") == driven, "and a vehicle somebody is in is never taken for the count")
+	spawner.ride.exit(driven, &"alice", true)
+	driven.body().global_position = Vector3(320, 1, 0)
+	pads.step(0.5)
+	spawner.tick(1.0 / 60.0)
+	t._check(pads.vehicle_of("small") == null and not driven.is_alive(), "left on its pad, it goes")
+	count[0] = 2
+	pads.step(Pads.HOLD_SEC)
+	pads.step(0.5)
+	t._check(pads.vehicle_of("big") == null and pads.vehicle_of("small") != null, "and the count coming back down swaps them")
+	pads.players_fn = Callable()
+
+
+func _random(pads: Node, spawner: GSVehicleSpawner) -> void:
+	var own: GSVehicleCatalogue = spawner.catalogue
+	var cat := GSVehicleCatalogue.new()
+	for row: Array in [["jeep", "car"], ["skiff", "boat"], ["jet", "air"]]:
+		var def: GSVehicleDef = own.get_vehicle(&"jeep").duplicate(true)
+		def.id = StringName(row[0])
+		def.category = StringName(row[1])
+		cat.vehicles.append(def)
+	spawner.catalogue = cat
+	var any := {"id": "r", "vehicle": "random", "pos": [340, 1, 0]}
+	var pick := func(category: String) -> PackedStringArray:
+		return pads.choices(Pads.normalize(any.merged({"category": category})))
+	t._check(pick.call("") == PackedStringArray(["jeep"]) and pick.call("water").is_empty(), "on land random is a land vehicle")
+	t._check(pick.call("air") == PackedStringArray(["jet"]) and pick.call("any") == PackedStringArray(["jeep", "jet"]), "aircraft when the pad says so")
+	pads.water_fn = func(_at: Vector3) -> bool: return true
+	t._check(pick.call("") == PackedStringArray(["skiff"]), "on water, a boat")
+	pads.water_fn = Callable()
+	cat.vehicles[0].enabled = false
+	t._check(pick.call("").is_empty(), "a disabled type is never picked")
+	cat.vehicles[0].enabled = true
+	pads.apply([any])
+	var before: Dictionary = pads.pads()[0]
+	pads.apply([any])
+	t._check(before["vehicle"] == "jeep" and before.get("random") == true and pads.pads()[0] == before,
+		"a random pad says what it puts out, and keeps it when nothing about it changed")
+	pads.apply([])
+	spawner.catalogue = own
