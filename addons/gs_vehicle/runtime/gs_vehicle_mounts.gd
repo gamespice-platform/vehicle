@@ -14,6 +14,19 @@ const UNLIMITED := -1
 ## Off: traverse is stepped in script.
 static var native_step := true
 
+static var _rows_wire: Object = null
+static var _rows_probed := false
+
+
+## GSSimVehicleWire's mount rows (gs-sim level 116), or null and the script packs them.
+static func _wire_native() -> Object:
+	if not _rows_probed:
+		_rows_probed = true
+		if ClassDB.class_exists(&"GSSimVehicleWire"):
+			var made: Object = ClassDB.instantiate(&"GSSimVehicleWire")
+			_rows_wire = made if made.has_method(&"mounts_pull") else null
+	return _rows_wire if native_step else null
+
 var vehicle: GSVehicleInstance = null
 
 var _ids: Array[StringName] = []
@@ -254,7 +267,12 @@ func specs() -> Array:
 	return out
 
 
+# native-twin: GSSimVehicleWire.mounts_pull
 func pull(into: Object) -> void:
+	var wire := _wire_native()
+	if wire != null:
+		wire.mounts_pull(into, _rows, _ammo, _wire)
+		return
 	for i in _ids.size():
 		into.set(_wire[i * 3], roundi(wrapf(_rows[i * ROW], 0.0, TAU) / TAU * 4096.0) % 4096)
 		into.set(_wire[i * 3 + 1], clampi(roundi((_rows[i * ROW + 1] / PI + 0.5) * 4095.0), 0, 4095))
@@ -262,7 +280,15 @@ func pull(into: Object) -> void:
 
 
 ## A client's copy of the server's aim and ammunition.
+# native-twin: GSSimVehicleWire.mounts_apply
 func apply(from: Object) -> void:
+	var wire := _wire_native()
+	if wire != null:
+		var made: Array = wire.mounts_apply(from, _rows, _ammo, _wire)
+		_rows = made[0]
+		_ammo = made[1]
+		_pose()
+		return
 	for i in _ids.size():
 		var yaw: Variant = from.get(_wire[i * 3])
 		if yaw == null:

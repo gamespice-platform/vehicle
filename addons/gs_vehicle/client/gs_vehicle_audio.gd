@@ -34,6 +34,10 @@ var bus := &"Master"
 ## How many times each key has started, for a harness to read.
 var played: Dictionary[StringName, int] = {}
 
+## GSSimVehicleSound (gs-sim level 116) drives the loops unless a script overrides how they are driven.
+static var native_mix := true
+
+var _mix: Object = null
 var _animator: Animator = null
 ## A shot names no mount in [method play], so only a one-gun vehicle recoils from it. A host
 ## with more says which gun through [method ammo].
@@ -71,6 +75,7 @@ func setup(def: Object) -> void:
 	_loops.clear()
 	for key: StringName in LOOPS:
 		_loops.append(_loop(key))
+	_bind_native()
 	if def != null:
 		_animator = Animator.attach(get_parent() as Node3D, def) as Animator
 		var mounts: Array = def.meta.get("mounts", [])
@@ -81,11 +86,29 @@ func setup(def: Object) -> void:
 				_kinds[StringName(entry.get("id", ""))] = StringName(weapon.get("kind", ""))
 
 
+func _bind_native() -> void:
+	_mix = null
+	if not native_mix or not ClassDB.class_exists(&"GSSimVehicleSound"):
+		return
+	if GSNativeHooks.overridden(self, load("res://addons/gs_vehicle/client/gs_vehicle_audio.gd"),
+			["_drive", "_roll", "_watch_pass", "_count"], "vehicle audio"):
+		return
+	var gains := PackedFloat64Array()
+	for key: StringName in LOOPS:
+		gains.append(FALLOFF.get(key, NEAR).z)
+	_mix = ClassDB.instantiate(&"GSSimVehicleSound")
+	_mix.bind(_loops, gains)
+
+
 ## Once a drawn frame. [param running] false (nobody driving, or wrecked) stops the engine. [param throttle] is the
 ## pedal where the game knows it; 0 lets the gain in speed stand in for it.
+# native-twin: GSSimVehicleSound.update
 func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	if _animator != null:
 		_animator.feed(running)
+	if _mix != null:
+		_update_native(speed, throttle, running, delta)
+		return
 	var fast := absf(speed)
 	var step := maxf(delta, 0.001)
 	_push = lerpf(_push, clampf((fast - _speed) / step / 4.0, 0.0, 1.0), clampf(step * 4.0, 0.0, 1.0))
@@ -117,6 +140,26 @@ func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	_flyby_wait = maxf(_flyby_wait - step, 0.0)
 	if _paths.has("flyby"):
 		_watch_pass(running and fast > top_speed * 0.4)
+
+
+func _update_native(speed: float, throttle: float, running: bool, delta: float) -> void:
+	var made: int = _mix.update(speed, throttle, running, delta, top_speed, _ground, _interior)
+	_speed = absf(speed)
+	_seen = true
+	if made != 0:
+		if made & (1 << 8):
+			_one_shot(&"start")
+		elif made & (1 << 9):
+			_one_shot(&"stop")
+		for i in LOOPS.size():
+			if made & (1 << i):
+				_count(LOOPS[i])
+	_damage_wait = maxf(_damage_wait - maxf(delta, 0.001), 0.0)
+	if _paths.has("flyby"):
+		var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+		var away := global_position.distance_to(camera.global_position) if camera != null else -1.0
+		if _mix.pass_by(away, running and _speed > top_speed * 0.4, delta):
+			_one_shot(&"flyby")
 
 
 ## What is under it: [code]&"road"[/code], [code]&"dirt"[/code], [code]&"water"[/code], or empty when airborne.

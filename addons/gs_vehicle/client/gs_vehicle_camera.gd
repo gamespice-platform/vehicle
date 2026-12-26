@@ -43,6 +43,21 @@ var _chase := Quaternion.IDENTITY
 var _chasing := 0
 var _kick := 0.0
 
+## GSSimVehicleEye (gs-sim level 116) places the camera unless a script overrides [method orbit].
+static var native_eye := true
+
+var _eye: Object = null
+var _eye_probed := false
+
+
+func _native_eye() -> Object:
+	if not _eye_probed:
+		_eye_probed = true
+		if ClassDB.class_exists(&"GSSimVehicleEye") and not GSNativeHooks.overridden(
+				self, load("res://addons/gs_vehicle/client/gs_vehicle_camera.gd"), ["orbit"], "vehicle camera"):
+			_eye = ClassDB.instantiate(&"GSSimVehicleEye")
+	return _eye if native_eye else null
+
 
 func toggle() -> void:
 	mode = FIRST if mode == THIRD else THIRD
@@ -74,37 +89,52 @@ static func orbit(pivot: Vector3, yaw: float, pitch: float, distance: float, hei
 func view(def: Object, node: Node3D, seat_id: StringName, yaw: float, pitch: float, delta: float, flies: bool = false) -> Dictionary:
 	var cameras := cameras_of(def, seat_id)
 	var fov := ZOOM_FOV if zoomed else FOV
-	var body := node.global_transform.orthonormalized()
 	_kick *= exp(-delta * KICK_FADE)
 	var jolt := Basis(Vector3.RIGHT, _kick)
-
-	if flies:
-		if _chasing != node.get_instance_id():
-			_chasing = node.get_instance_id()
-			_chase = body.basis.get_rotation_quaternion()
-		_chase = _chase.slerp(body.basis.get_rotation_quaternion(), clampf(delta * CHASE_RATE, 0.0, 1.0))
-
-	if mode == FIRST:
-		var first: Dictionary = cameras.get("first", {})
-		var path := str(first.get("path", ""))
-		var mount := node.get_node_or_null(NodePath(path)) as Node3D if not path.is_empty() else null
-		var eye := mount.global_position if mount != null else body.origin + body.basis.y * 1.6
-		var basis := body.basis if flies else Basis.from_euler(Vector3(pitch, yaw, 0.0))
-		return {"transform": Transform3D(basis * jolt, eye), "fov": fov, "mode": mode}
-
-	var third: Dictionary = cameras.get("third", {})
-	var distance := float(third.get("distance", DISTANCE))
-	var height := float(third.get("height", HEIGHT))
+	var eye := _native_eye()
+	var height := HEIGHT
 	var out: Transform3D
-
-	if flies:
-		var chase := Basis(_chase)
-		out = Transform3D(chase, body.origin + chase.z * distance + chase.y * height)
+	if eye != null:
+		var mount: Node3D = null
+		var distance := DISTANCE
+		if mode == FIRST:
+			var path := str(cameras.get("first", {}).get("path", ""))
+			if not path.is_empty():
+				mount = node.get_node_or_null(NodePath(path)) as Node3D
+		else:
+			var third: Dictionary = cameras.get("third", {})
+			distance = float(third.get("distance", DISTANCE))
+			height = float(third.get("height", HEIGHT))
+		out = eye.view(node.global_transform, node.get_instance_id(), flies, mode == FIRST, mount, yaw, pitch, delta, distance, height)
+		if mode == FIRST:
+			return {"transform": Transform3D(out.basis * jolt, out.origin), "fov": fov, "mode": mode}
 	else:
-		out = orbit(body.origin, yaw, pitch, distance, height)
+		var body := node.global_transform.orthonormalized()
+		if flies:
+			if _chasing != node.get_instance_id():
+				_chasing = node.get_instance_id()
+				_chase = body.basis.get_rotation_quaternion()
+			_chase = _chase.slerp(body.basis.get_rotation_quaternion(), clampf(delta * CHASE_RATE, 0.0, 1.0))
+
+		if mode == FIRST:
+			var first: Dictionary = cameras.get("first", {})
+			var path := str(first.get("path", ""))
+			var mount := node.get_node_or_null(NodePath(path)) as Node3D if not path.is_empty() else null
+			var from := mount.global_position if mount != null else body.origin + body.basis.y * 1.6
+			var basis := body.basis if flies else Basis.from_euler(Vector3(pitch, yaw, 0.0))
+			return {"transform": Transform3D(basis * jolt, from), "fov": fov, "mode": mode}
+
+		var third: Dictionary = cameras.get("third", {})
+		var distance := float(third.get("distance", DISTANCE))
+		height = float(third.get("height", HEIGHT))
+		if flies:
+			var chase := Basis(_chase)
+			out = Transform3D(chase, body.origin + chase.z * distance + chase.y * height)
+		else:
+			out = orbit(body.origin, yaw, pitch, distance, height)
 
 	if obstruction.is_valid():
-		var pivot := body.origin + Vector3.UP * minf(height, 1.5)
+		var pivot := node.global_position + Vector3.UP * minf(height, 1.5)
 		var hit: Variant = obstruction.call(pivot, out.origin)
 		if hit is Vector3:
 			out.origin = (hit as Vector3).lerp(pivot, 0.1)
