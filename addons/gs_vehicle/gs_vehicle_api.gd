@@ -43,5 +43,6 @@ extends RefCounted
 # 15: GSVehicleAudio plays the whole vehicle (set_ground, set_interior, set_occupants, set_health, observe_ammo,
 #     stream_of, played; SFX bus); GSVehicleExplosion.spawn takes a sound.
 # 16: the helicopter (runtime/gs_vehicle_heli.gd, GSVehiclePhysics.heli, the "rotor" anim source).
-const LEVEL := 16
+# 17: GSVehicleCamera.kick (the view jumps as a gun fires).
+const LEVEL := 17
 const OLDEST := 1

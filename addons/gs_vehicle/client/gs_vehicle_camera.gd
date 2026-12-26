@@ -28,6 +28,9 @@ const PITCH_MIN := -1.1
 const PITCH_MAX := 0.9
 ## How fast a chase camera catches the airframe up, per second.
 const CHASE_RATE := 8.0
+## A gun's jolt of the view: how fast it dies per second, and the most it adds up to, radians.
+const KICK_FADE := 9.0
+const KICK_MAX := 0.07
 
 var mode: StringName = THIRD
 var zoomed := false
@@ -38,10 +41,17 @@ var obstruction: Callable = Callable()
 
 var _chase := Quaternion.IDENTITY
 var _chasing := 0
+var _kick := 0.0
 
 
 func toggle() -> void:
 	mode = FIRST if mode == THIRD else THIRD
+
+
+## A gun fired from the seat: the view jumps up by [param radians] and settles. The aim is the
+## game's look and does not move.
+func kick(radians: float) -> void:
+	_kick = minf(_kick + radians, KICK_MAX)
 
 
 ## [param def]'s cameras entry for [param seat_id]: the seat's own, else the vehicle's.
@@ -65,6 +75,8 @@ func view(def: Object, node: Node3D, seat_id: StringName, yaw: float, pitch: flo
 	var cameras := cameras_of(def, seat_id)
 	var fov := ZOOM_FOV if zoomed else FOV
 	var body := node.global_transform.orthonormalized()
+	_kick *= exp(-delta * KICK_FADE)
+	var jolt := Basis(Vector3.RIGHT, _kick)
 
 	if flies:
 		if _chasing != node.get_instance_id():
@@ -78,7 +90,7 @@ func view(def: Object, node: Node3D, seat_id: StringName, yaw: float, pitch: flo
 		var mount := node.get_node_or_null(NodePath(path)) as Node3D if not path.is_empty() else null
 		var eye := mount.global_position if mount != null else body.origin + body.basis.y * 1.6
 		var basis := body.basis if flies else Basis.from_euler(Vector3(pitch, yaw, 0.0))
-		return {"transform": Transform3D(basis, eye), "fov": fov, "mode": mode}
+		return {"transform": Transform3D(basis * jolt, eye), "fov": fov, "mode": mode}
 
 	var third: Dictionary = cameras.get("third", {})
 	var distance := float(third.get("distance", DISTANCE))
@@ -97,4 +109,5 @@ func view(def: Object, node: Node3D, seat_id: StringName, yaw: float, pitch: flo
 		if hit is Vector3:
 			out.origin = (hit as Vector3).lerp(pivot, 0.1)
 
+	out.basis = out.basis * jolt
 	return {"transform": out, "fov": fov, "mode": mode}

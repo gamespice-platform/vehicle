@@ -61,6 +61,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | Where a road deck stands across its width (bank, camber) | `GSRoadProfile.cross_section` / `height_at`; a camber of 0 is the plain banked deck |
 | How it handles | `GSVehicleTunables`, layered like every `GSConfig` (`handbrake_grip_fraction` for a handbrake slide) |
 | Whether back brakes before it reverses | `GSVehicleCommand.brake_then_reverse()` in the game's key mapping |
+| The view jumping as a gun fires | `GSVehicleCamera.kick(radians)` from the game as the mount's replicated ammo drops |
 | A kind that behaves differently | `GSVehicleChassis` subclass, named by path (`chassis_script_path`) |
 | Tank, bike, boat or jet handling | `chassis_script_path` and `def.meta.chassis`; a boat's water is `water_height`. [driving](docs/driving.md#tracked-bike-boat-and-jet) |
 | Turrets and fixed guns | `gs_vehicle_mounts.gd` over `def.meta.mounts`; damage is the game's |
