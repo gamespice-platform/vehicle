@@ -33,6 +33,10 @@ const RETRY := 0.25
 const ON_TARGET := 0.06
 ## Seconds between a pilot's looks around.
 const LOOK := 0.1
+const NATIVE_CLASS := &"GSSimVehicleCrew"
+
+## Off to run the script twin of the aim.
+static var native := true
 
 ## Callable(from, to) -> PackedVector3Array, empty for "drive straight", or null for "not this tick".
 var path: Callable = Callable()
@@ -121,8 +125,7 @@ func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) 
 	if seat.may_aim or seat.may_fire or seat.drives:
 		at = target.call(bot, vehicle.position()) if target.is_valid() else null
 		if at is Vector3:
-			out["aim"] = angles(vehicle.position() + Vector3.UP * 2.0, at)
-			out["fire"] = seat.may_fire and _bears(vehicle, seat_id, out["aim"])
+			_look(vehicle, seat_id, seat.may_fire, at, out)
 
 	if not seat.drives:
 		return out
@@ -191,6 +194,26 @@ static func _bears(vehicle: Object, seat_id: StringName, aim: Vector2) -> bool:
 		if absf(off) > deg_to_rad(float(mount.get("yaw_limit_deg", 180.0))):
 			return false
 	return true
+
+
+## Where to aim from [param vehicle] at [param at], and whether the seat's gun reaches there.
+# native-twin: GSSimVehicleCrew.look
+func _look(vehicle: Object, seat_id: StringName, may_fire: bool, at: Vector3, out: Dictionary) -> void:
+	var from: Vector3 = vehicle.position() + Vector3.UP * 2.0
+	if not native or not ClassDB.class_exists(NATIVE_CLASS) or (get_script() as Script).get_base_script() != null:
+		out["aim"] = angles(from, at)
+		out["fire"] = may_fire and _bears(vehicle, seat_id, out["aim"])
+		return
+	var arcs := PackedFloat64Array()
+	for mount: Dictionary in vehicle.def.meta.get("mounts", []):
+		if StringName(str(mount.get("seat", ""))) != seat_id or not mount.has("yaw_center_deg"):
+			continue
+		arcs.append(float(mount["yaw_center_deg"]))
+		arcs.append(float(mount.get("yaw_limit_deg", 180.0)))
+	var basis := Basis.IDENTITY if arcs.is_empty() else (vehicle.node as Node3D).global_basis
+	var seen: PackedFloat64Array = ClassDB.class_call_static(NATIVE_CLASS, &"look", from, at, basis, arcs)  # perf-lint: allow dynamic_call one native call an aiming bot
+	out["aim"] = Vector2(seen[0], seen[1])
+	out["fire"] = may_fire and seen[2] > 0.0
 
 
 ## The pilot's stick ([code]gs_vehicle_pilot.gd[/code]): to [param to], or round and at it when [param hostile]. The flight

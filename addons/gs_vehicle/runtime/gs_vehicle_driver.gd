@@ -131,6 +131,18 @@ var _stuck_for: float = 0.0
 var _reversing_for: float = 0.0
 var _last_command: GSVehicleCommand = null
 
+const NATIVE_CLASS := &"GSSimVehicleDriver"
+
+## Off to run the script twin: read once, as a driver is made.
+static var native := true
+
+## Whether GameSpice Sim steps this driver. A subclass keeps the script, so its overrides are honoured.
+var _stepped := false
+
+
+func _init() -> void:
+	_stepped = native and ClassDB.class_exists(NATIVE_CLASS) and (get_script() as Script).get_base_script() == null
+
 
 # --- Where to go --------------------------------------------------------------
 
@@ -199,6 +211,9 @@ func drive_from(
 	velocity: Vector3,
 	delta: float
 ) -> GSVehicleCommand:
+	if _stepped:
+		return _drive_native(position, forward, right, velocity, delta)
+
 	var command := GSVehicleCommand.new()
 
 	if not has_route():
@@ -244,11 +259,7 @@ func drive_from(
 	# the question this state exists to answer, and a vehicle that gets stuck over and
 	# over at one spot is a route through something solid, which is the level's bug.
 	if state == State.REVERSING and not was_reversing:
-		GSLog.debug(CHANNEL, "a driven vehicle is stuck; reversing out", {
-			"position": position.snapped(Vector3(0.1, 0.1, 0.1)),
-			"waypoint": index,
-			"of": route.size(),
-		})
+		_log_stuck(position)
 
 	if state == State.REVERSING:
 		return _finish(_reverse(command, signed_angle, delta))
@@ -282,6 +293,45 @@ func drive_from(
 		command.handbrake = true
 
 	return _finish(command)
+
+
+# native-twin: GSSimVehicleDriver.step
+func _drive_native(
+	position: Vector3, forward: Vector3, right: Vector3, velocity: Vector3, delta: float
+) -> GSVehicleCommand:
+	var numbers := PackedFloat64Array([  # perf-lint: allow alloc one row a driven bot a tick
+		waypoint_radius, arrive_radius, look_ahead, target_speed, corner_slowdown, brake_gain,
+		arrive_slowdown, steering_response_deg, handbrake_angle_deg, handbrake_min_speed,
+		stuck_speed, stuck_time, reverse_time, 1.0 if counter_steer_reversing else 0.0,
+		_last_command.throttle if _last_command != null else 0.0,
+		_stuck_for, _reversing_for, int(state), index, delta,
+	])
+	var out: PackedFloat64Array = ClassDB.class_call_static(NATIVE_CLASS, &"step", numbers, route, position, forward, right, velocity)  # perf-lint: allow dynamic_call one native call a driven bot
+	var was_reversing := state == State.REVERSING
+
+	state = int(out[4]) as State
+	index = int(out[5])
+	_stuck_for = out[6]
+	_reversing_for = out[7]
+
+	if state == State.REVERSING and not was_reversing:
+		_log_stuck(position)
+
+	var command := GSVehicleCommand.new()
+	command.throttle = out[0]
+	command.steer = out[1]
+	command.brake = out[2]
+	command.handbrake = out[3] > 0.0
+	return _finish(command)
+
+
+# hot-script: a debug line, only when a bot gets stuck
+func _log_stuck(position: Vector3) -> void:
+	GSLog.debug(CHANNEL, "a driven vehicle is stuck; reversing out", { # perf-lint: allow alloc once per stuck event
+		"position": position.snapped(Vector3(0.1, 0.1, 0.1)),
+		"waypoint": index,
+		"of": route.size(),
+	})
 
 
 ## The speed to be doing, given how sharp the corner is and how close the end is.
