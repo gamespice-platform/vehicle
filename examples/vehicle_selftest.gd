@@ -19,8 +19,9 @@ const CraftTests := preload("vehicle_selftest_craft.gd")
 const PadTests := preload("vehicle_selftest_pads.gd")
 const AnimTests := preload("vehicle_selftest_anim.gd")
 const PeopleTests := preload("vehicle_selftest_people.gd")
+const RideTests := preload("vehicle_selftest_ride.gd")
 
-const CHECKS := 372
+const CHECKS := 373
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -56,7 +57,7 @@ func _run() -> void:
 	_test_chassis()
 	await _test_driving()
 	await _test_brakes()
-	await _test_ride_height()
+	await RideTests.new(self).test_ride_height()
 	driver_tests.test_driver_steering()
 	driver_tests.test_driver_route()
 	driver_tests.test_driver_stuck()
@@ -701,33 +702,6 @@ func _test_brakes() -> void:
 
 
 ## Suspension answers mass by itself, up to the engine's force cap: past it a car sits on its hull.
-func _test_ride_height() -> void:
-	_section("ride height")
-	var ground := _wall(Vector3(1000, -0.5, -150), Vector3(30, 1, 40))
-	var light_up: float = await _settled_height(800.0, Vector3(992, 1.0, -150))
-	var heavy_up: float = await _settled_height(2600.0, Vector3(1008, 1.0, -150))
-	# car.tscn's hull starts 0.1 m over its origin: a car lying on it is at -0.1.
-	_check(absf(light_up - heavy_up) < 0.05 and light_up > 0.0, "a heavy car stands as high on its wheels as a light one",
-		"hulls %.2f m and %.2f m off the ground" % [heavy_up + 0.1, light_up + 0.1])
-	ground.queue_free()
-	_done()
-
-
-func _settled_height(mass: float, at: Vector3) -> float:
-	var spawner := _spawner()
-	var def := _jeep()
-	def.id = &"weighed"
-	def.tunables.mass = mass
-	spawner.catalogue.add(def)
-	var car := spawner.spawn(&"weighed", at)
-	for i in 180:
-		await get_tree().physics_frame
-	var height := car.position().y
-	spawner.queue_free()
-	await get_tree().physics_frame
-	return height
-
-
 ## Metres a jeep of [param mass] takes to stop from 50 km/h at [param rate] physics ticks.
 func _stopping_distance(mass: float, rate: int, at: Vector3) -> float:
 	Engine.physics_ticks_per_second = rate
