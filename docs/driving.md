@@ -108,7 +108,7 @@ Debris is cosmetic on every machine. Thrown pieces are copies of the drawn node 
 
 ## The client half and the crew
 
-`client/` (camera from `def.meta.cameras`, HUD, audio, texture tier) and `crew/GSVehicleCrew` (bots that drive, board and man guns, with the host's nav and targets passed in) are loaded by path by a host that wants them. A dedicated server loads none of `client/`, and nothing else in the addon depends on either. `meta.audio.rotor` is a helicopter's blade loop, turning up and running down as the drawn rotor does. The HUD draws `heading` as a compass tape, `collective` as a box and `warning` as a red line.
+`client/` (camera from `def.meta.cameras`, HUD, audio, texture tier) and `crew/GSVehicleCrew` (bots that drive, board and man guns, with the host's nav and targets passed in; its pilots, `gs_vehicle_pilot.gd`, look along their path ten times a second and climb over or turn from what is there) are loaded by path by a host that wants them. A dedicated server loads none of `client/`, and nothing else in the addon depends on either. `meta.audio.rotor` is a helicopter's blade loop, turning up and running down as the drawn rotor does. The HUD draws `heading` as a compass tape, `collective` as a box and `warning` as a red line.
 
 `crew/gs_vehicle_walker.gd` gets a bot to the vehicle: the host's route, asked for every few seconds, and the corner to walk at now. `runtime/gs_vehicle_run_over.gd` answers who a moving vehicle has just hit and for how much (speed times mass, once per cooldown); who is on foot, teams and the damage itself are the host's.
 

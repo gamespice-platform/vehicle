@@ -45,5 +45,6 @@ extends RefCounted
 # 16: the helicopter (runtime/gs_vehicle_heli.gd, GSVehiclePhysics.heli, the "rotor" anim source).
 # 17: GSVehicleCamera.kick (the view jumps as a gun fires).
 # 18: GSVehiclePads.strays (ridden vehicles whose pad moved or went), found by vehicle_of too.
-const LEVEL := 18
+# 19: crew/gs_vehicle_pilot.gd (GSVehicleCrew's bot pilots look where they fly).
+const LEVEL := 19
 const OLDEST := 1

@@ -18,6 +18,7 @@ extends RefCounted
 
 const Driver := preload("../runtime/gs_vehicle_driver.gd")
 const Command := preload("../core/gs_vehicle_command.gd")
+const Pilot := preload("gs_vehicle_pilot.gd")
 
 ## Metres a bot will walk to a vehicle: a player's, and an empty one.
 const HELP_RANGE := 30.0
@@ -30,11 +31,8 @@ const REPATH := 4.0
 const RETRY := 0.25
 ## Aim error, radians, inside which a gunner fires.
 const ON_TARGET := 0.06
-## A pilot's height above where they took off.
-const CRUISE := 90.0
-## A helicopter's: lower, and the metres out from which it circles a target with its left door to it.
-const HOVER := 45.0
-const ORBIT := 70.0
+## Seconds between a pilot's looks around.
+const LOOK := 0.1
 
 ## Callable(from, to) -> PackedVector3Array, empty for "drive straight", or null for "not this tick".
 var path: Callable = Callable()
@@ -45,7 +43,7 @@ var is_person: Callable = Callable()
 ## Callable(vehicle) -> bool: whether it flies.
 var flies: Callable = Callable()
 
-## Instance id -> {driver, wait, ground}.
+## Instance id -> {driver, wait, ground}, and a pilot's {pilot, heli, look}.
 var _driving: Dictionary = {}
 
 
@@ -116,8 +114,6 @@ func board(at: Vector3, team: String, vehicles: Array, may_drive: bool, may_ride
 func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) -> Dictionary:
 	var out := {"command": null, "aim": null, "fire": false, "leave": false}
 	var seat: Object = vehicle.def.get_seat(seat_id)
-	if _driving.has(vehicle.instance_id):
-		_driving[vehicle.instance_id]["step"] = delta
 	if seat == null:
 		return out
 
@@ -136,10 +132,7 @@ func think(bot: StringName, vehicle: Object, seat_id: StringName, delta: float) 
 	out["command"] = command
 
 	if flies.is_valid() and bool(flies.call(vehicle)):
-		if (vehicle.node as Object).has_method(&"rotor"):
-			_hover(vehicle, at if at is Vector3 else to, at is Vector3, command)
-		else:
-			_fly(vehicle, to, out, command)
+		_fly(vehicle, at if at is Vector3 else to, at is Vector3, delta, out, command)
 		return out
 
 	var state: Dictionary = _state(vehicle)
@@ -200,68 +193,47 @@ static func _bears(vehicle: Object, seat_id: StringName, aim: Vector2) -> bool:
 	return true
 
 
-## A helicopter: the collective holds [constant HOVER] above where it lifted off, the nose goes down to get somewhere, and
-## near a target it circles so that the left door bears. With nowhere to go it hovers.
-func _hover(vehicle: Object, to: Variant, hostile: bool, command: Command) -> void:
-	var state: Dictionary = _state(vehicle)
-	var basis: Basis = (vehicle.node as Node3D).global_transform.basis.orthonormalized()
-	var forward := -basis.z
-	var here: Vector3 = vehicle.position()
-	var height := here.y - float(state["ground"])
-	var rise := (here.y - float(state.get("last", here.y))) / maxf(float(state.get("step", 0.0)), 0.001)
-	state["last"] = here.y
-	command.throttle = clampf((HOVER - height) * 0.08 - rise * 0.25, -1.0, 1.0)
-	if height < HOVER * 0.5:
-		# Straight up until clear of what stands around the pad.
-		command.throttle = 1.0
-		return
-
-	var heading := atan2(-forward.x, -forward.z)
-	var want := heading
-	var nose := 0.0
-	if to is Vector3:
-		var away := Vector2(to.x - here.x, to.z - here.z).length()
-		var bearing := angles(here, to).x
-		if away > ORBIT * 1.3:
-			want = bearing
-			nose = -0.25
-		elif hostile:
-			want = bearing - PI * 0.5
-			nose = -0.08
-		elif away > 5.0:
-			want = bearing
-	var turn := angle_difference(heading, want)
-	command.set(&"pitch", clampf((nose - asin(clampf(forward.y, -1.0, 1.0))) * 2.0, -1.0, 1.0))
-	command.set(&"roll", clampf(basis.x.y - clampf(turn, -1.0, 1.0) * 0.25, -1.0, 1.0))
-	command.set(&"yaw", clampf(-turn, -1.0, 1.0))
-
-
-## Full power, climb to [constant CRUISE], bank towards the target or the goal. The flight
+## The pilot's stick ([code]gs_vehicle_pilot.gd[/code]): to [param to], or round and at it when [param hostile]. The flight
 ## fields are set by name, so a command without them flies nowhere rather than failing.
-func _fly(vehicle: Object, to: Variant, out: Dictionary, command: Command) -> void:
+func _fly(vehicle: Object, to: Variant, hostile: bool, delta: float, out: Dictionary, command: Command) -> void:
 	var state: Dictionary = _state(vehicle)
-	var basis: Basis = (vehicle.node as Node3D).global_transform.basis.orthonormalized()
-	var forward := -basis.z
-	var here: Vector3 = vehicle.position()
-	command.throttle = 1.0
-
-	var want := Vector2(atan2(-forward.x, -forward.z), 0.0)
+	if not state.has("pilot"):
+		var made := Pilot.new()
+		state["heli"] = (vehicle.chassis as Object).has_method(&"rotor")
+		made.begin(state["heli"], state["ground"])
+		state["pilot"] = made
+		state["look"] = 0.0
+	var pilot: Pilot = state["pilot"]
+	var at: Transform3D = (vehicle.node as Node3D).global_transform.orthonormalized()
+	at.origin = vehicle.position()
+	state["look"] = float(state["look"]) - delta
+	if state["look"] <= 0.0:
+		state["look"] = LOOK
+		pilot.found(_clear(vehicle, at.origin, pilot.looks(at, (vehicle.body() as RigidBody3D).linear_velocity)))
+	var mode := Pilot.NOWHERE
 	if to is Vector3:
-		want.x = angles(here, to).x
-	if out["aim"] is Vector2:
-		want = out["aim"]
-		out["fire"] = bool(out["fire"]) and forward.angle_to(Basis.from_euler(Vector3(want.y, want.x, 0.0)) * Vector3.FORWARD) < ON_TARGET * 2.0
+		mode = Pilot.ENEMY if hostile else Pilot.GOAL
+	var stick := pilot.fly(at, to if to is Vector3 else at.origin, mode, delta)
+	command.throttle = stick[0]
+	command.set(&"pitch", stick[1])
+	command.set(&"roll", stick[2])
+	command.set(&"yaw", stick[3])
+	if not state["heli"]:
+		out["fire"] = bool(out["fire"]) and stick[4] > 0.0
 
-	var height := here.y - float(state["ground"])
-	var climb := want.y
-	if height < CRUISE * 0.5:
-		climb = 0.35
-	elif out["aim"] == null:
-		climb = clampf((CRUISE - height) * 0.005, -0.25, 0.25)
 
-	var turn := angle_difference(atan2(-forward.x, -forward.z), want.x)
-	var bank := clampf(-turn, -1.0, 1.0) if height > CRUISE * 0.3 else 0.0
-	command.set(&"pitch", clampf((climb - asin(clampf(forward.y, -1.0, 1.0))) * 2.0, -1.0, 1.0))
-	# Positive roll is right wing down; basis.x.y is the right wing's height.
-	command.set(&"roll", clampf(bank + basis.x.y, -1.0, 1.0))
-	command.set(&"yaw", clampf(-turn, -1.0, 1.0) * 0.3)
+## The metres to what the aircraft itself would hit on the way to each of [param ends], INF for nothing.
+static func _clear(vehicle: Object, from: Vector3, ends: PackedVector3Array) -> PackedFloat64Array:
+	var body: RigidBody3D = vehicle.body()
+	var ray := PhysicsRayQueryParameters3D.create(from, from, body.collision_mask)
+	var past: Array[RID] = [body.get_rid()]
+	for other: PhysicsBody3D in body.get_collision_exceptions():
+		past.append(other.get_rid())
+	ray.exclude = past
+	var space := body.get_world_3d().direct_space_state
+	var out := PackedFloat64Array()
+	for end: Vector3 in ends:
+		ray.to = end
+		var hit := space.intersect_ray(ray)
+		out.append(INF if hit.is_empty() else from.distance_to(hit["position"]))
+	return out
