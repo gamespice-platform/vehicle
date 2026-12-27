@@ -115,15 +115,6 @@ func _test_parity() -> void:
 				differ += int(native.call(kind, input) != want)
 		t._check(differ == 0 and forces > 300, "%s is solved bit for bit" % kind, "%d of 300 differ, %d forces" % [differ, forces])
 
-	var rows := PackedFloat64Array()
-	for i in 40:
-		rows.append_array(PackedFloat64Array([
-			rng.randf_range(-3, 3), rng.randf_range(-1, 1), rng.randf_range(-9, 9), rng.randf_range(-2, 2),
-			rng.randf_range(0.1, 3), 4.0 if i % 2 == 0 else 1.2, -0.3, 0.7, rng.randf_range(0, 0.1),
-			TICK * 0.5 if i % 3 == 0 else 1.0, 0.0,
-		]))
-	var stepped := Physics.mounts(rows, TICK)
-	t._check(stepped != rows and (native == null or native.call(&"mounts", rows, TICK) == stepped), "and turrets traverse bit for bit")
 	t._done()
 
 
@@ -499,6 +490,9 @@ func _test_mounts() -> void:
 		"weapon": {"kind": "shell", "damage": 250.0, "rof_rpm": 60.0, "magazine": 2, "reload_s": 1.0}}]
 	var mounts := Mounts.new()
 	t._check(mounts.setup(tank).ok and mounts.ids() == ([&"main"] as Array[StringName]), "are read from the definition")
+	# Turrets are stepped by gs-sim alone.
+	if not ClassDB.class_exists(&"GSSimVehicleCraft"):
+		return
 	mounts.set_aim(&"driver", PI * 0.5, 2.0)
 	for i in 60:
 		mounts.step(TICK)
@@ -519,27 +513,6 @@ func _test_mounts() -> void:
 	for i in 61:
 		mounts.step(TICK)
 	t._check(mounts.ammo(&"main") == 2, "and the reload fills it")
-
-	var turret := Node3D.new()
-	turret.name = "Turret"
-	turret.rotation.y = 0.25
-	tank.node.add_child(turret)
-	tank.def.meta["mounts"] = [{"id": "gun", "seat": "driver", "yaw_path": "Turret", "pitch_path": "Turret",
-		"weapon": {"rof_rpm": 1000.0, "magazine": 4, "reload_s": 0.5}}]
-	var runs: Array[Array] = []
-	for native: bool in [true, false]:
-		Mounts.native_step = native
-		turret.rotation = Vector3(0.0, 0.25, 0.0)
-		var gun := Mounts.new()
-		gun.setup(tank)
-		gun.set_aim(&"driver", -2.0, 0.3)
-		var run: Array = []
-		for i in 200:
-			gun.step(TICK)
-			run.append_array([gun.try_fire(&"gun").is_empty(), gun.ammo(&"gun"), turret.rotation])
-		runs.append(run)
-	Mounts.native_step = true
-	t._check(runs[0] == runs[1], "the native mounts step turns, fires and reloads as the script's does")
 
 	var fast: Array = [{"id": "fast", "seat": "driver", "weapon": {"rof_rpm": 1000.0}}]
 	tank.def.meta["mounts"] = fast

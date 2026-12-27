@@ -98,13 +98,13 @@ func _test_breakage() -> void:
 	var mass := (jeep.node as RigidBody3D).mass
 	var events := breakage.hit(Vector3(0, 0.4, -2.0), 5.0)
 	var node := breakage.part_node(&"bumper")
-	_check(events.size() == 1 and not node.visible and debris.live_count() == 1,
+	_check(events.size() == 1 and not node.visible and (not _loose() or debris.live_count() == 1),
 		"a 5 m/s hit on the bumper takes it off: hidden on the body, a loose piece in the world",
 		"%d events, visible %s, %d pieces" % [events.size(), node.visible, debris.live_count()])
 	_check(absf((jeep.node as RigidBody3D).mass - (mass - 100.0)) < 0.01, "and its mass leaves the body",
 		"%.0f -> %.0f kg" % [mass, (jeep.node as RigidBody3D).mass])
 	var piece := debris.get_child(0) as RigidBody3D
-	_check(piece != null and piece.linear_velocity.y > 0.0, "the piece is kicked away from what hit it")
+	_check(not _loose() or (piece != null and piece.linear_velocity.y > 0.0), "the piece is kicked away from what hit it")
 
 	breakage.repair()
 	_check(node.visible and is_equal_approx(wheel.wheel_radius, radius) and absf((jeep.node as RigidBody3D).mass - mass) < 0.01,
@@ -130,16 +130,17 @@ func _test_breakage() -> void:
 	breakage.simulate = false
 	var shown := breakage.apply_state({"lost": ["bumper"], "wheels": [0, 2, 0, 0]}, {"bumper": Vector3(0, 3, -9)})
 	var fast := debris.get_children().filter(func(c: Node) -> bool: return c is RigidBody3D and (c as RigidBody3D).linear_velocity.z < -8.0)
-	_check(shown.size() == 3 and not breakage.part_node(&"bumper").visible and fast.size() == 1,
+	_check(shown.size() == 3 and not breakage.part_node(&"bumper").visible and (not _loose() or fast.size() == 1),
 		"a mirror shows what the server lost, thrown at the server's velocity", str(shown.size()))
 
 	# The budget: never more than it allows, the oldest going first.
 	debris.budget = 2
 	for i in 3:
 		var _x := debris.spawn_box(Transform3D(Basis(), Vector3(2030, 2.0 + i, 0)), Vector3.ONE * 0.4, null, Vector3.ZERO)
-	_check(debris.live_count() == 2, "the debris keeps to its budget", "%d live" % debris.live_count())
+	_check(not _loose() or debris.live_count() == 2, "the debris keeps to its budget", "%d live" % debris.live_count())
 
-	_check_carving()
+	if ClassDB.class_exists(GSVehicleDebris.CUT_CLASS):
+		_check_carving()
 
 	debris.queue_free()
 	spawner.queue_free()
@@ -180,10 +181,15 @@ func _hit_walls(spawner: GSVehicleSpawner, debris: GSVehicleDebris) -> void:
 		guard -= 1
 	_check(breakage.last_hit >= 10.0 and breakage.last_hit_at.z < -0.5, "a 26 m/s strike is felt in full, at the nose and not the tail",
 		"%.1f m/s at %s" % [breakage.last_hit, breakage.last_hit_at])
-	_check(breakage.damage.lost_parts().has(&"bumper") and not breakage.damage.lost_parts().has(&"tailgate") and debris.live_count() > thrown_before,
+	_check(breakage.damage.lost_parts().has(&"bumper") and not breakage.damage.lost_parts().has(&"tailgate") and (not _loose() or debris.live_count() > thrown_before),
 		"and it sheds the front part as loose debris", "lost %s, %d pieces" % [breakage.damage.lost_parts(), debris.live_count()])
 	spawner.remove(jeep.instance_id)
 	wall.queue_free()
+
+
+## Loose pieces are gs-sim's alone.
+func _loose() -> bool:
+	return ClassDB.class_exists(GSVehicleDebris.PIECES_CLASS)
 
 
 ## Carving: a part of a one-piece mesh made a node of its own.
@@ -200,28 +206,6 @@ func _check_carving() -> void:
 	_check(GSVehicleDebris.carve(whole, AABB(Vector3(5, 5, 5), Vector3.ONE)) == null, "and a region with nothing in it carves nothing")
 
 	whole.queue_free()
-	_check_native_carving()
-
-
-## The native cut takes the same triangles in the same order as the script, over an indexed and an unindexed surface.
-func _check_native_carving() -> void:
-	var ball := SphereMesh.new()
-	var loose := ball.get_mesh_arrays()
-	var verts: PackedVector3Array = loose[Mesh.ARRAY_VERTEX]
-	var region := AABB(Vector3(-0.2, -1, -1), Vector3(2, 1.3, 2))
-	var by_script := GSVehicleDebris.ScriptCut.new()
-	var chosen := GSVehicleDebris._cutter()
-	by_script.begin(region)
-	chosen.call(&"begin", region)
-	var same := true
-	for idx: PackedInt32Array in [loose[Mesh.ARRAY_INDEX], PackedInt32Array()]:
-		same = same and by_script.split(verts, idx) == chosen.call(&"split", verts, idx)
-		same = same and by_script.kept() == chosen.call(&"kept") and by_script.cut() == chosen.call(&"cut")
-	_check(same and by_script.bounds() == chosen.call(&"bounds"), "the native cut is the script's, corner for corner",
-		"native %s" % ClassDB.class_exists(GSVehicleDebris.CUT_CLASS))
-	GSVehicleDebris.native_carve = false
-	_check(GSVehicleDebris._cutter() is GSVehicleDebris.ScriptCut, "and native_carve off keeps the script")
-	GSVehicleDebris.native_carve = true
 
 
 ## Tyre wear, fatigue, and a wreck: a crash that tears a vehicle apart and ends in an explosion.

@@ -60,9 +60,7 @@ addons/gs_vehicle/runtime/gs_vehicle_pads.gd::_wanted::unported_gdscript	20
 addons/gs_vehicle/runtime/gs_vehicle_pads.gd::refusal::unported_gdscript	4
 addons/gs_vehicle/runtime/gs_vehicle_pads.gd::step::unported_gdscript	46
 addons/gs_vehicle/runtime/gs_vehicle_pads.gd::strays::unported_gdscript	6
-addons/gs_vehicle/runtime/gs_vehicle_physics.gd::mounts::unported_gdscript	17
 addons/gs_vehicle/runtime/gs_vehicle_ride.gd::_level::unported_gdscript	5
-addons/gs_vehicle/runtime/gs_vehicle_run_over.gd::_sweep::unported_gdscript	20
 addons/gs_vehicle/runtime/gs_vehicle_run_over.gd::advance::unported_gdscript	1
 addons/gs_vehicle/runtime/gs_vehicle_run_over.gd::step::unported_gdscript	29
 addons/gs_vehicle/runtime/gs_vehicle_spawner.gd::_command_for::unported_gdscript	7

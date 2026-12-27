@@ -11,21 +11,18 @@ const NATIVE_CLASS := &"GSSimVehicleCraft"
 const ROW := Physics.MOUNT_ROW
 const UNLIMITED := -1
 
-## Off: traverse is stepped in script.
-static var native_step := true
-
 static var _rows_wire: Object = null
 static var _rows_probed := false
 
 
-## GSSimVehicleWire's mount rows (gs-sim level 116), or null and the script packs them.
+## GSSimVehicleWire's mount rows (gs-sim level 116), or null without it.
 static func _wire_native() -> Object:
 	if not _rows_probed:
 		_rows_probed = true
 		if ClassDB.class_exists(&"GSSimVehicleWire"):
 			var made: Object = ClassDB.instantiate(&"GSSimVehicleWire")
 			_rows_wire = made if made.has_method(&"mounts_pull") else null
-	return _rows_wire if native_step else null
+	return _rows_wire
 
 var vehicle: GSVehicleInstance = null
 
@@ -152,15 +149,14 @@ func aim(mount_id: StringName) -> Vector2:
 func step(delta: float) -> void:
 	if _ids.is_empty():
 		return
+	if _native == null:
+		return
 	var posed := false
-	if native_step and _native != null:
-		if _pose_native:
-			posed = true
-			_rows = _native.mounts_step(_rows, delta, _rest, _yaw_nodes, _pitch_nodes)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-		else:
-			_rows = _native.mounts(_rows, delta)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+	if _pose_native:
+		posed = true
+		_rows = _native.mounts_step(_rows, delta, _rest, _yaw_nodes, _pitch_nodes)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 	else:
-		_rows = Physics.mounts(_rows, delta)
+		_rows = _native.mounts(_rows, delta)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 	if _reloading:
 		_refill()
 	if not posed:
@@ -272,28 +268,15 @@ func pull(into: Object) -> void:
 	var wire := _wire_native()
 	if wire != null:
 		wire.mounts_pull(into, _rows, _ammo, _wire)
-		return
-	for i in _ids.size():
-		into.set(_wire[i * 3], roundi(wrapf(_rows[i * ROW], 0.0, TAU) / TAU * 4096.0) % 4096)
-		into.set(_wire[i * 3 + 1], clampi(roundi((_rows[i * ROW + 1] / PI + 0.5) * 4095.0), 0, 4095))
-		into.set(_wire[i * 3 + 2], clampi(_ammo[i] + 1, 0, 65535))
 
 
 ## A client's copy of the server's aim and ammunition.
 # native-twin: GSSimVehicleWire.mounts_apply
 func apply(from: Object) -> void:
 	var wire := _wire_native()
-	if wire != null:
-		var made: Array = wire.mounts_apply(from, _rows, _ammo, _wire)
-		_rows = made[0]
-		_ammo = made[1]
-		_pose()
+	if wire == null:
 		return
-	for i in _ids.size():
-		var yaw: Variant = from.get(_wire[i * 3])
-		if yaw == null:
-			continue
-		_rows[i * ROW] = wrapf(float(yaw) / 4096.0 * TAU, -PI, PI)
-		_rows[i * ROW + 1] = (float(from.get(_wire[i * 3 + 1])) / 4095.0 - 0.5) * PI
-		_ammo[i] = int(from.get(_wire[i * 3 + 2])) - 1
+	var made: Array = wire.mounts_apply(from, _rows, _ammo, _wire)
+	_rows = made[0]
+	_ammo = made[1]
 	_pose()

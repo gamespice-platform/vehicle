@@ -565,27 +565,3 @@ static func _heli_torque(input: PackedFloat64Array, out: PackedFloat64Array, aut
 			var slip := atan2(float(v.dot(rightward)), along)
 			torque += up * (-slip * float(inertia.y) * 1.2 * minf(along / 30.0, 1.0) * authority)
 	_torque(out, torque)
-
-
-## One step of every turret. Rows of [constant MOUNT_ROW]: yaw, pitch, wanted yaw, wanted pitch, traverse (rad/s), yaw
-## limit (PI or more: all round), lowest and highest pitch, seconds until it may fire, seconds of reload left, and a
-## 1 written when a reload ended in this step.
-static func mounts(rows: PackedFloat64Array, delta: float) -> PackedFloat64Array:
-	var out := rows.duplicate()
-	for at in range(0, out.size() - MOUNT_ROW + 1, MOUNT_ROW):
-		var most := out[at + 4] * delta
-		var limit := out[at + 5]
-		if limit >= PI:
-			var diff := wrapf(out[at + 2] - out[at], -PI, PI)
-			out[at] = wrapf(out[at] + clampf(diff, -most, most), -PI, PI)
-		else:
-			out[at] = move_toward(out[at], clampf(wrapf(out[at + 2], -PI, PI), -limit, limit), most)
-		out[at + 1] = move_toward(out[at + 1], clampf(out[at + 3], out[at + 6], out[at + 7]), most)
-		# What is left below zero is kept for one tick, so a held trigger fires at its own rate.
-		out[at + 8] = out[at + 8] - delta if out[at + 8] > 0.0 else 0.0
-		out[at + 10] = 0.0
-		if out[at + 9] > 0.0:
-			out[at + 9] = maxf(out[at + 9] - delta, 0.0)
-			if out[at + 9] == 0.0:
-				out[at + 10] = 1.0
-	return out

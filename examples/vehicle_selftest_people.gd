@@ -95,28 +95,6 @@ func test_people_parity() -> void:
 	var body := jeep.body()
 	body.rotation = Vector3(0.1, 0.7, -0.05)
 	var random := RandomNumberGenerator.new()
-	random.seed = 7
-	var ids := PackedInt64Array()
-	var feet := PackedVector3Array()
-	for i in 400:
-		ids.append(1000 + i)
-		feet.append(body.global_transform * Vector3(random.randf_range(-3, 3), random.randf_range(-3, 3), random.randf_range(-6, 6)))
-	var rows: Array[String] = []
-	var hits := [0]
-	for native in [false, true]:
-		RunOver.native = native
-		var people: RefCounted = RunOver.new()
-		var row := ""
-		random.seed = 11
-		for tick in 40:
-			body.linear_velocity = Vector3(random.randf_range(-30, 30), random.randf_range(-2, 2), random.randf_range(-30, 30))
-			people.advance(0.2)
-			hits[0] += people.step([jeep] as Array[GSVehicleInstance], ids, feet, 0.016)
-			row += var_to_str(people.hit_ids) + var_to_str(people.hit_damage.to_byte_array()) + var_to_str(people.hit_vehicles)
-		rows.append(row)
-	RunOver.native = true
-	t._check(rows[0] == rows[1] and hits[0] > 0, "the same people for the same damage", str(hits[0]))
-
 	var walks: Array[String] = []
 	for native in [false, true]:
 		Walker.native = native

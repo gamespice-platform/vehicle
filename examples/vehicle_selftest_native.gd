@@ -30,8 +30,6 @@ func test_native_parity() -> void:
 
 	_check_wheeled(spawner, native)
 	_check_tick(spawner)
-	_check_carve()
-
 	var scripted := spawner.spawn(&"scripted", Vector3(3020, 2.0, 0))
 	t._check((scripted.chassis as GSVehicleChassis).native_rig() == null, "a chassis script of a game's own stays in script")
 	spawner.remove(scripted.instance_id)
@@ -114,43 +112,6 @@ func _check_tick(spawner: GSVehicleSpawner) -> void:
 	t._check(jeep.driver() != &"", "somebody drove the second half")
 	t._check(differ == 0, "a tick of the spawner drives a car as the script does", "%d of 200 differ" % differ)
 	spawner.remove(jeep.instance_id)
-
-
-## A part cut off a model: the same triangles, order and box from both.
-func _check_carve() -> void:
-	var made: Array = []
-	var by: Array[String] = []
-	for native: bool in [false, true]:
-		GSVehicleDebris.native_carve = native
-		by.append(GSVehicleDebris._cutter().get_class())
-		var whole := MeshInstance3D.new()
-		whole.mesh = _two_balls()
-		var piece := GSVehicleDebris.carve(whole, AABB(Vector3(-0.3, 0.1, -2.0), Vector3(1.0, 1.0, 4.0)))
-		made.append([_triangles(whole.mesh), _triangles(piece.mesh), piece.mesh.custom_aabb])
-		piece.free()
-		whole.free()
-	GSVehicleDebris.native_carve = true
-	t._check(made[0] == made[1] and not (made[0][1] as Array).is_empty(), "a part is cut off with the script's triangles, order and box")
-	t._check(_waived(GSVehicleDebris.CUT_CLASS) or by == ["RefCounted", String(GSVehicleDebris.CUT_CLASS)], "and the library sorted them", str(by))
-
-
-## Two surfaces, one with an index and one without.
-func _two_balls() -> ArrayMesh:
-	var ball := SphereMesh.new()
-	var out := ArrayMesh.new()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ball.get_mesh_arrays())
-	var loose: Array = []
-	loose.resize(Mesh.ARRAY_MAX)
-	loose[Mesh.ARRAY_VERTEX] = ball.get_faces()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, loose)
-	return out
-
-
-func _triangles(mesh: ArrayMesh) -> Array:
-	var out: Array = []
-	for s in mesh.get_surface_count():
-		out.append(mesh.surface_get_arrays(s)[Mesh.ARRAY_INDEX])
-	return out
 
 
 func _read(chassis: GSVehicleWheeled, body: VehicleBody3D) -> PackedFloat64Array:

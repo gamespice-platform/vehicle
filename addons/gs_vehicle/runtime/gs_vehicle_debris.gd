@@ -13,6 +13,9 @@ extends Node3D
 ## off. Each machine throws its own from the server's list of what was lost
 ## ([method GSVehicleDamage.to_dict]) and the velocity the server sent with it.
 
+## The list of loose pieces, their ages and the fade are GameSpice Sim's GSSimVehicleDebris; without
+## the library no piece is made and nothing is carved.
+
 ## How many pieces may lie about at once, every vehicle together.
 @export_range(1, 512, 1) var budget: int = 32
 
@@ -26,14 +29,13 @@ extends Node3D
 ## Nothing lighter, so a mirror's glass does not skate off at the speed of light.
 @export var min_mass: float = 2.0
 
-## GameSpice Sim's class that sorts the triangles of [method carve]; without it [ScriptCut] does.
+## GameSpice Sim's class that sorts the triangles of [method carve].
 const CUT_CLASS := &"GSSimMeshCut"
 
-## Off: [method carve] sorts the triangles in script.
-static var native_carve := true
+## GameSpice Sim's class that holds the loose pieces.
+const PIECES_CLASS := &"GSSimVehicleDebris"
 
-var _live: Array[RigidBody3D] = []
-var _age: Dictionary = {}
+var _pieces: Object = ClassDB.instantiate(PIECES_CLASS) if ClassDB.class_exists(PIECES_CLASS) else null
 
 ## Every piece made, for a check.
 var thrown_count: int = 0
@@ -43,7 +45,7 @@ var thrown_count: int = 0
 ## now, moving at [param velocity] and turning at [param spin]. Its box is the meshes under it.
 ## Returns the body, or null when the node was not drawn.
 func throw(node: Node3D, velocity: Vector3, spin: Vector3 = Vector3.ZERO, mass: float = 20.0) -> RigidBody3D:
-	if node == null or not is_instance_valid(node) or not is_inside_tree():
+	if _pieces == null or node == null or not is_instance_valid(node) or not is_inside_tree():
 		return null
 
 	var where := node.global_transform
@@ -65,7 +67,7 @@ func throw(node: Node3D, velocity: Vector3, spin: Vector3 = Vector3.ZERO, mass: 
 
 ## A loose box of [param size] that was never part of the model: a crate, a log, a shred of tyre.
 func spawn_box(where: Transform3D, size: Vector3, material: Material, velocity: Vector3, spin: Vector3 = Vector3.ZERO, mass: float = 20.0) -> RigidBody3D:
-	if not is_inside_tree():
+	if _pieces == null or not is_inside_tree():
 		return null
 
 	var body := _body(mass, velocity, spin)
@@ -87,9 +89,7 @@ func spawn_box(where: Transform3D, size: Vector3, material: Material, velocity: 
 
 
 static func _cutter() -> RefCounted:
-	if native_carve and ClassDB.class_exists(CUT_CLASS):
-		return ClassDB.instantiate(CUT_CLASS)
-	return ScriptCut.new()
+	return ClassDB.instantiate(CUT_CLASS) if ClassDB.class_exists(CUT_CLASS) else null
 
 
 ## Moves the triangles of [param mesh] whose middle is inside [param region] (in the mesh's own
@@ -104,6 +104,8 @@ static func carve(mesh: MeshInstance3D, region: AABB) -> MeshInstance3D:
 	var cut_mesh := ArrayMesh.new()
 	var any := false
 	var cutter := _cutter()
+	if cutter == null:
+		return null
 	cutter.call(&"begin", region)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 	for s in mesh.mesh.get_surface_count():
@@ -141,45 +143,21 @@ static func carve(mesh: MeshInstance3D, region: AABB) -> MeshInstance3D:
 	return out
 
 
+# native-twin: GSSimVehicleDebris.live_count
 func live_count() -> int:
-	return _live.size()
+	return int(_pieces.call(&"live_count")) if _pieces != null else 0  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 
+# native-twin: GSSimVehicleDebris.clear
 func clear() -> void:
-	for body in _live:
-		if is_instance_valid(body):
-			body.queue_free()
-	_live.clear()
-	_age.clear()
+	if _pieces != null:
+		_pieces.call(&"clear")  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 
+# native-twin: GSSimVehicleDebris.step
 func _process(delta: float) -> void:
-	var i := 0
-
-	while i < _live.size():
-		var body := _live[i]
-
-		if not is_instance_valid(body):
-			_live.remove_at(i)
-			continue
-
-		var age := float(_age.get(body, 0.0)) + delta
-		_age[body] = age
-		var left := lifetime - age
-
-		if left <= 0.0:
-			_age.erase(body)
-			_live.remove_at(i)
-			body.queue_free()
-			continue
-
-		if left < fade_seconds:
-			var f := maxf(left / maxf(fade_seconds, 0.01), 0.05)
-			for child in body.get_children():
-				if child is Node3D and not (child is CollisionShape3D):
-					(child as Node3D).scale = Vector3.ONE * f * _base_scale(child)
-
-		i += 1
+	if _pieces != null:
+		_pieces.call(&"step", delta, lifetime, fade_seconds)  # perf-lint: allow dynamic_call one native call a frame for every piece
 
 
 func _body(mass: float, velocity: Vector3, spin: Vector3) -> RigidBody3D:
@@ -195,22 +173,9 @@ func _body(mass: float, velocity: Vector3, spin: Vector3) -> RigidBody3D:
 	return body
 
 
+# native-twin: GSSimVehicleDebris.keep
 func _keep(body: RigidBody3D) -> void:
-	_live.append(body)
-	_age[body] = 0.0
-
-	while _live.size() > budget:
-		var old := _live.pop_front() as RigidBody3D
-		_age.erase(old)
-		if is_instance_valid(old):
-			old.queue_free()
-
-
-## The scale a child had when it was thrown, so the fade shrinks from there.
-func _base_scale(child: Node) -> float:
-	if not child.has_meta(&"gs_debris_scale"):
-		child.set_meta(&"gs_debris_scale", (child as Node3D).scale.x)
-	return float(child.get_meta(&"gs_debris_scale"))
+	_pieces.call(&"keep", body, budget)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 
 ## The box round [param node]'s meshes, in its own frame (scaled meshes included).
@@ -254,54 +219,4 @@ func _add_box(body: RigidBody3D, box: AABB, where: Transform3D) -> void:
 
 
 func describe() -> Dictionary:
-	return {"live": _live.size(), "budget": budget, "thrown": thrown_count}
-
-
-## The triangles of a mesh inside and outside a region, a surface at a time: GSSimMeshCut's calls in script.
-class ScriptCut extends RefCounted:
-	var _region := AABB()
-	var _bounds := AABB()
-	var _has_bounds := false
-	var _keep := PackedInt32Array()
-	var _cut := PackedInt32Array()
-
-	func begin(region: AABB) -> void:
-		_region = region
-		_has_bounds = false
-		_bounds = AABB()
-
-	## Sorts one surface; an empty [param idx] takes the corners in order. True when anything comes off.
-	func split(verts: PackedVector3Array, idx: PackedInt32Array) -> bool:
-		_keep = PackedInt32Array()
-		_cut = PackedInt32Array()
-		if idx.is_empty():
-			idx.resize(verts.size())
-			for i in verts.size():
-				idx[i] = i
-		for k in range(0, idx.size() - 2, 3):
-			var a := verts[idx[k]]
-			var b := verts[idx[k + 1]]
-			var c := verts[idx[k + 2]]
-			if not _region.has_point((a + b + c) / 3.0):
-				_keep.append(idx[k])
-				_keep.append(idx[k + 1])
-				_keep.append(idx[k + 2])
-				continue
-			_cut.append(idx[k])
-			_cut.append(idx[k + 1])
-			_cut.append(idx[k + 2])
-			if not _has_bounds:
-				_bounds = AABB(a, Vector3.ZERO)
-				_has_bounds = true
-			_bounds = _bounds.expand(a).expand(b).expand(c)
-		return not _cut.is_empty()
-
-	func kept() -> PackedInt32Array:
-		return _keep
-
-	func cut() -> PackedInt32Array:
-		return _cut
-
-	## The box of every corner cut since [method begin].
-	func bounds() -> AABB:
-		return _bounds
+	return {"live": live_count(), "budget": budget, "thrown": thrown_count}
