@@ -6,6 +6,14 @@ extends RefCounted
 
 const DRIVE_CLASS := &"GSSimVehicles"
 const RIG_CLASS := &"GSSimVehicleRig"
+const FLEET_CLASS := &"GSSimVehicleFleet"
+
+## Overrides that keep a spawner, a vehicle's command, or a chassis' share of the drive in script.
+const SPAWNER_HOOKS: PackedStringArray = ["_command_for"]
+const VEHICLE_HOOKS: PackedStringArray = ["driver"]
+const DEF_HOOKS: PackedStringArray = ["driver_seats"]
+const SYSTEM := "vehicle commands"
+const CHASSIS_HOOKS: PackedStringArray = ["_add_inputs", "parks_on_brake"]
 
 ## Off: every vehicle is driven in script.
 static var native_drive := true
@@ -25,6 +33,28 @@ func _init() -> void:
 ## Whether vehicles can be driven natively now.
 func is_native() -> bool:
 	return native_drive and _native != null
+
+
+## A native fleet for [param spawner]'s stock vehicles; null without a GameSpice Sim that has one, or when the
+## spawner's script picks commands its own way.
+func make_fleet(spawner: GSVehicleSpawner) -> RefCounted:
+	if not ClassDB.class_exists(FLEET_CLASS) or GSNativeHooks.overridden(spawner, GSVehicleSpawner, SPAWNER_HOOKS, SYSTEM):
+		return null
+	var fleet: RefCounted = ClassDB.instantiate(FLEET_CLASS)
+	var _set: Variant = fleet.call(&"configure", GSVehicleCommand, GSVehicleSpawner.PARK_SPEED, _attach_vehicle)
+	return fleet
+
+
+## The rig the native fleet drives [param vehicle] with; null when a script overrides a step. Asked once a vehicle.
+func _attach_vehicle(vehicle: GSVehicleInstance) -> RefCounted:
+	var chassis: GSVehicleChassis = vehicle.chassis
+	if (
+		GSNativeHooks.overridden(chassis, chassis._stock_script(), CHASSIS_HOOKS, SYSTEM)
+		or GSNativeHooks.overridden(vehicle, GSVehicleInstance, VEHICLE_HOOKS, SYSTEM)
+		or (vehicle.def != null and GSNativeHooks.overridden(vehicle.def, GSVehicleDef, DEF_HOOKS, SYSTEM))
+	):
+		return null
+	return chassis.native_rig()
 
 
 ## Drives [param chassis] by [param command] (null for nobody): at [method flush] when its rig is native, else now.

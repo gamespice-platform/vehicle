@@ -29,6 +29,7 @@ func test_native_parity() -> void:
 	var native := GSVehicleBatch.new().is_native()
 
 	_check_wheeled(spawner, native)
+	_check_tick(spawner)
 	_check_carve()
 
 	var scripted := spawner.spawn(&"scripted", Vector3(3020, 2.0, 0))
@@ -83,6 +84,35 @@ func _check_wheeled(spawner: GSVehicleSpawner, native: bool) -> void:
 		differ += int(_read(chassis, body) != want)
 	t._check(differ == 0, "a car is steered, driven and braked as the script does it", "native %s, %d of 200 differ" % [native, differ])
 	t._check(_waived(GSVehicleBatch.RIG_CLASS) or _handed == 200, "and the library drove each of them", "%d of 200" % _handed)
+	spawner.remove(jeep.instance_id)
+
+
+## The spawner's whole tick, driven and empty: the native fleet picks the commands the script picks.
+func _check_tick(spawner: GSVehicleSpawner) -> void:
+	t._check(_waived(GSVehicleBatch.FLEET_CLASS) or spawner._fleet != null, "the library's fleet ticks a stock spawner")
+	var jeep := spawner.spawn(&"jeep", Vector3(3000, 1.0, 40))
+	var chassis := jeep.chassis as GSVehicleWheeled
+	var body := jeep.node as VehicleBody3D
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 29
+	var differ := 0
+	for i in 200:
+		if i == 100:
+			spawner.ride.enter(jeep, &"alice", t._rider())
+		if i >= 100:
+			jeep.command = GSVehicleCommand.make(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf())
+			jeep.command.handbrake = i % 3 == 0
+		var was := rng.randf_range(-0.5, 0.5)
+		body.linear_velocity = Vector3(0.0, 0.0, rng.randf_range(-0.6, 0.6) if i % 2 == 0 else rng.randf_range(-40, 40))
+		var read: Array[PackedFloat64Array] = []
+		for by_native: bool in [false, true]:
+			GSVehicleBatch.native_drive = by_native
+			chassis.steering = was
+			spawner.tick(TICK)
+			read.append(_read(chassis, body))
+		differ += int(read[0] != read[1])
+	t._check(jeep.driver() != &"", "somebody drove the second half")
+	t._check(differ == 0, "a tick of the spawner drives a car as the script does", "%d of 200 differ" % differ)
 	spawner.remove(jeep.instance_id)
 
 

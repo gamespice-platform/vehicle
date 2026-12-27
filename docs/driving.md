@@ -76,7 +76,7 @@ The suite drives a **kinematic toy car** for the driver rather than a `VehicleBo
 
 ## In Rust when GameSpice Sim is loaded
 
-`GSVehicleSpawner.tick` hands every stock wheeled and hover vehicle to `GSVehicleBatch`, which drives them in one `GSSimVehicles` call; `GSVehicleBreakage` works out what its body felt and its damaged wheels' drag in `GSSimVehicleBreakage`. The GDScript is the spec and the fallback: a chassis, tunables, vehicle or damage script that overrides one of the steps keeps that vehicle on it, and so does calling `chassis.drive()` yourself. `GSVehicleBatch.native_drive = false` and `GSVehicleBreakage.native_feel = false` (before `setup()`) turn it off. The driver, wrecks, debris and what a hit breaks are always script.
+`GSVehicleSpawner.tick` is one `GSSimVehicleFleet` call: it picks each stock wheeled and hover vehicle's command and drives it, and answers with the vehicles that are the script's (an autopilot aboard, a command class of a game's own, an override), which go through `GSVehicleBatch` as before. `gs_vehicle_pads.gd` looks at its pads in `GSSimVehiclePads`, a wreck's clock and smoke run in `GSSimVehicleWreckClock`; `GSVehicleBreakage` works out what its body felt and its damaged wheels' drag in `GSSimVehicleBreakage`. The GDScript is the spec and the fallback: a chassis, tunables, vehicle or damage script that overrides one of the steps keeps that vehicle on it, and so does calling `chassis.drive()` yourself. `GSVehicleBatch.native_drive = false` and `GSVehicleBreakage.native_feel = false` (before `setup()`) turn it off. The driver, a wreck's landing, debris and what a hit breaks are always script.
 
 ## Tracked, bike, boat, jet and helicopter
 

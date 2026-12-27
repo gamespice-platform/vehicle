@@ -108,6 +108,7 @@ func _init() -> void:
 	# straight after `new()` and before `add_child` — which is the order every example
 	# in this family is written in, and a null there is a crash in the host's own setup.
 	ride = GSVehicleRide.new()
+	_fleet = _batch.make_fleet(self)
 
 
 func _ready() -> void:
@@ -136,7 +137,11 @@ func tick(delta: float) -> void:
 	# one.
 	var ids: Array = _vehicles.keys()
 
-	for id in ids:
+	# The stock ones in one native call; it answers with the ones that are the script's.
+	if _fleet != null and _batch.is_native():
+		ids = _fleet.tick(_vehicles, delta)
+
+	for id: int in ids:
 		var found: Variant = _vehicles.get(id)
 
 		if not (found is GSVehicleInstance):
@@ -147,9 +152,7 @@ func tick(delta: float) -> void:
 		if not vehicle.is_alive() or vehicle.chassis == null:
 			continue
 
-		var command := _command_for(vehicle, delta)
-
-		_batch.drive(vehicle.chassis as GSVehicleChassis, command, delta)
+		_batch.drive(vehicle.chassis as GSVehicleChassis, _command_for(vehicle, delta), delta)
 
 	_batch.flush(delta)
 	_stepping = false
@@ -560,6 +563,7 @@ func _evacuate(vehicle: GSVehicleInstance) -> void:
 var _stepping := false
 
 var _batch := GSVehicleBatch.new()
+var _fleet: RefCounted = null
 var _parked := GSVehicleCommand.make(0.0, 0.0, 1.0)
 
 ## Exits, destructions and removals that arrived between ticks, in arrival order.

@@ -47,6 +47,9 @@ const AIR_KINDS: Array[String] = ["air", "plane", "jet", "helicopter", "heli"]
 const HOLD_SEC := 10.0
 ## Before the instance id in the pad id of one of [method strays].
 const STRAY_PREFIX := "stray:"
+const NATIVE_CLASS := &"GSSimVehiclePads"
+## Overrides that keep the look at the pads in script.
+const HOOKS: PackedStringArray = ["_wanted", "_vehicle", "_step_strays"]
 
 var spawner: GSVehicleSpawner = null
 
@@ -80,10 +83,16 @@ var _strays: Dictionary = {}
 var _timer: Timer = null
 var _hooked: GSVehicleSpawner = null
 var _next_check: Callable = Callable()
+## Looks at every pad in one call; null without a GameSpice Sim that can.
+var _native: RefCounted = null
 
 
 func _init() -> void:
 	rng.randomize()
+	var stock: Script = load("res://addons/gs_vehicle/runtime/gs_vehicle_pads.gd")
+	if ClassDB.class_exists(NATIVE_CLASS) and not GSNativeHooks.overridden(self, stock, HOOKS, "vehicle pads"):
+		_native = ClassDB.instantiate(NATIVE_CLASS) as RefCounted
+		var _set: Variant = _native.call(&"configure", HOLD_SEC, AWAY, ABANDON_SEC)
 
 
 ## Puts [param list] in force over whatever was there. A pad that moved, turned or changed
@@ -308,6 +317,19 @@ func step(delta: float) -> void:
 	if not enabled or spawner == null or not spawner.authoritative:
 		return
 
+	if _native != null:
+		for id: int in _native.strays(_strays, spawner._vehicles, delta) as PackedInt64Array:
+			spawner.remove(id)
+		if _strays.is_empty() and _pads.is_empty():
+			_refresh()
+		var states: Array = _pads.values()
+		var players := int(players_fn.call()) if players_fn.is_valid() else -1
+		var acts: PackedByteArray = _native.step(states, spawner._vehicles, players, delta)
+		for i in acts.size():
+			if acts[i] != 0:
+				_on_look(acts[i], states[i])
+		return
+
 	_step_strays(delta)
 
 	for state: Dictionary in _pads.values():
@@ -355,6 +377,22 @@ func step(delta: float) -> void:
 		if state["away"] >= limit:
 			_let_go(state)
 			# Refilled at the next look, once the old body has left the space.
+			state["wait"] = 0.0
+
+
+## A pad the native look has something to do for: 1 fill it once clear, 2 its vehicle is gone, 3 let its vehicle go.
+func _on_look(act: int, state: Dictionary) -> void:
+	match act:
+		1:
+			if _is_clear(state["pad"]):
+				_fill(state)
+		2:
+			# Its body was freed behind the spawner's back.
+			var gone: int = state["vehicle"]
+			_emptied(state)
+			spawner.remove(gone)
+		3:
+			_let_go(state)
 			state["wait"] = 0.0
 
 

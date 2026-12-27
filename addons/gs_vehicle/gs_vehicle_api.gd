@@ -46,5 +46,7 @@ extends RefCounted
 # 17: GSVehicleCamera.kick (the view jumps as a gun fires).
 # 18: GSVehiclePads.strays (ridden vehicles whose pad moved or went), found by vehicle_of too.
 # 19: crew/gs_vehicle_pilot.gd (GSVehicleCrew's bot pilots look where they fly).
-const LEVEL := 19
+# 20: the spawner's commands, the pads' look and a wreck's clock run on gs-sim where it is in (GSSimVehicleFleet,
+#     GSSimVehiclePads, GSSimVehicleWreckClock); GSVehicleBatch.make_fleet.
+const LEVEL := 20
 const OLDEST := 1

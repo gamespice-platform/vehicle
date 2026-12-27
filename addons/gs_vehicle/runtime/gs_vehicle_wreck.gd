@@ -6,6 +6,10 @@ extends Node
 ## The simulating side calls [method crash]; a client only draws smoke from the replicated damage state.
 
 const CHANNEL := "vehicle.wreck"
+const CLOCK_CLASS := &"GSSimVehicleWreckClock"
+## Overrides that keep the crash's clock and its smoke in script.
+const HOOKS: PackedStringArray = ["_physics_process", "_process", "_scrape"]
+const DAMAGE_HOOKS: PackedStringArray = ["distress", "wear_of"]
 
 ## The vehicle exploded at [param at] (world), the pieces having left with [param velocity].
 signal exploded(at: Vector3, velocity: Vector3)
@@ -65,7 +69,27 @@ func setup(p_body: RigidBody3D, p_breakage: GSVehicleBreakage) -> GSResult:
 	breakage = p_breakage
 	var _c := breakage.impact.connect(_on_impact)
 	var _b := breakage.broke.connect(_on_broke)
+	_attach_clock()
 	return GSResult.success(self)
+
+
+## GameSpice Sim's clock runs the crash and watches the damage, unless a game's script does either its own way.
+func _attach_clock() -> void:
+	if get_node_or_null(^"Clock") != null or not ClassDB.class_exists(CLOCK_CLASS):
+		return
+	if GSNativeHooks.overridden(self, GSVehicleWreck, HOOKS, "vehicle wreck"):
+		return
+	if breakage.damage != null and GSNativeHooks.overridden(breakage.damage, GSVehicleDamage, DAMAGE_HOOKS, "vehicle wreck"):
+		return
+	var clock: Node = ClassDB.instantiate(CLOCK_CLASS)
+	clock.name = "Clock"
+	add_child(clock)
+	set_physics_process(false)
+	set_process(false)
+	if not is_node_ready():
+		# Becoming ready turns both on again.
+		var _p := ready.connect(set_physics_process.bind(false), CONNECT_ONE_SHOT)
+		var _d := ready.connect(set_process.bind(false), CONNECT_ONE_SHOT)
 
 
 ## Starts the crash: the vehicle is thrown into a tumble and the knocks that follow tear it
