@@ -3,9 +3,8 @@ extends Node
 ## Animates one drawn vehicle from its definition's [code]meta.anim[/code] and the node's motion, so a replicated
 ## mirror animates like a simulated body. Client only. The keys are in [code]docs/driving.md[/code].
 
-# hot-script: one call a frame; the arithmetic and node writes are GSSimVehicleAnim, its twin is gs_vehicle_anim_script.gd
+# hot-script: one call a frame; the arithmetic and node writes are GSSimVehicleAnim
 
-const ScriptAnim := preload("gs_vehicle_anim_script.gd")
 const NATIVE_CLASS := &"GSSimVehicleAnim"
 const SOURCES: PackedStringArray = [
 	"dist_l", "dist_r", "steer", "pitch", "roll", "yaw", "burn", "free_l", "free_r", "free_steer",
@@ -17,9 +16,6 @@ const MOVING_SPEED := 1.3
 ## Past this from the camera the wheels stop feeling for the ground.
 const RAY_RANGE := 80.0
 const Ground := preload("gs_vehicle_anim_ground.gd")
-
-## Off to run the script twin.
-static var native := true
 
 var _def: Object = null
 var _body: Node3D = null
@@ -202,15 +198,11 @@ func _build() -> bool:
 		deg_to_rad(float(anim.get("max_steer_deg", 35.0))), float(audio.get("top_speed_mps", 30.0)),
 		float(anim.get("gear_height", 8.0)), float(anim.get("gear_speed", 30.0)),
 	])
-	if native and ClassDB.class_exists(NATIVE_CLASS):
+	if ClassDB.class_exists(NATIVE_CLASS):
 		var kernel: Object = ClassDB.instantiate(NATIVE_CLASS)
 		if kernel.has_method(&"has_rotor") and bool(kernel.call(&"setup", params, ops, targets)):
 			_solver = kernel
-	if _solver == null:
-		var twin := ScriptAnim.new()
-		if not twin.setup(params, ops, targets):
-			return false
-		_solver = twin
+	# Without GameSpice Sim the clips, doors and wake still play; no part is posed.
 	return true
 
 

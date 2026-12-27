@@ -1,6 +1,6 @@
 extends RefCounted
 
-## The animator: meta to nodes, off a moved body only, and the native kernel against its script twin.
+## The animator: meta to nodes, off a moved body only, and the native kernel.
 
 const Animator := preload("../addons/gs_vehicle/client/gs_vehicle_animator.gd")
 const Native := preload("vehicle_selftest_native.gd")
@@ -31,16 +31,15 @@ func test_animator() -> void:
 	}}))
 	t._check(Animator.attach(t._world, def) == null or DisplayServer.get_name() != "headless", "a headless server gets no animator")
 
-	Animator.native = false
-	var by_script: Array = await _drive(def)
-	Animator.native = true
-	var wheel: Transform3D = by_script[0]
-	t._check(not wheel.basis.is_equal_approx(Basis.IDENTITY), "a frozen mirror's wheel turns as it is moved")
-	t._check(by_script[2] > 0.05, "a shot draws the barrel back", str(by_script[2]))
-	var by_native: Array = await _drive(def)
-	t._check(Native.new(t)._waived(Animator.NATIVE_CLASS) or bool(by_native[3]), "the native kernel ran")
-	t._check(wheel.is_equal_approx(by_native[0]), "native wheel as the script's", "%s / %s" % [wheel, by_native[0]])
-	t._check((by_script[1] as Transform3D).is_equal_approx(by_native[1]), "native barrel as the script's")
+	var waived: bool = Native.new(t)._waived(Animator.NATIVE_CLASS)
+	if ClassDB.class_exists(Animator.NATIVE_CLASS):
+		var drawn: Array = await _drive(def)
+		var wheel: Transform3D = drawn[0]
+		t._check(bool(drawn[3]), "the native kernel ran")
+		t._check(not wheel.basis.is_equal_approx(Basis.IDENTITY), "a frozen mirror's wheel turns as it is moved")
+		t._check(drawn[2] > 0.05, "a shot draws the barrel back", str(drawn[2]))
+	else:
+		t._check(waived, "the native kernel ran")
 	await _park(def)
 	await _doors()
 	await _wake()

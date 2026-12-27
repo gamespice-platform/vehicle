@@ -2,11 +2,6 @@
 # Baselines only shrink: scripts/<gate> --update lowers or drops entries and refuses to add.
 addons/gs_vehicle/client/gs_vehicle_anim_ground.gd::height::unported_gdscript	7
 addons/gs_vehicle/client/gs_vehicle_anim_ground.gd::rise::unported_gdscript	8
-addons/gs_vehicle/client/gs_vehicle_anim_script.gd::_dot::unported_gdscript	1
-addons/gs_vehicle/client/gs_vehicle_anim_script.gd::_measure::unported_gdscript	22
-addons/gs_vehicle/client/gs_vehicle_anim_script.gd::_pose::unported_gdscript	36
-addons/gs_vehicle/client/gs_vehicle_anim_script.gd::_value::unported_gdscript	2
-addons/gs_vehicle/client/gs_vehicle_anim_script.gd::step::unported_gdscript	50
 addons/gs_vehicle/client/gs_vehicle_animator.gd::_feel_ground::unported_gdscript	9
 addons/gs_vehicle/client/gs_vehicle_animator.gd::_physics_process::unported_gdscript	14
 addons/gs_vehicle/client/gs_vehicle_animator.gd::_play::unported_gdscript	10

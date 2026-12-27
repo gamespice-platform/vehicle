@@ -9,6 +9,9 @@ extends Node3D
 
 const SHOTS := 6
 const Animator := preload("gs_vehicle_animator.gd")
+## Spool rates of a rotor, a second, as GSSimVehicleAnim turns it.
+const ROTOR_UP := 0.25
+const ROTOR_DOWN := 0.12
 ## Lowpass bus for the hull's own sounds heard from inside; made on first use, sends to SFX.
 const CAB_BUS := &"VehicleCab"
 const CAB_CUTOFF_HZ := 1400.0
@@ -132,7 +135,7 @@ func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	_roll(fast)
 	if _loops[7] != null:
 		# A rotor turns up and runs down far slower than its engine, at the rates the animator draws it.
-		_rotor = move_toward(_rotor, 1.0 if running else 0.0, step * (Animator.ScriptAnim.ROTOR_UP if running else Animator.ScriptAnim.ROTOR_DOWN))
+		_rotor = move_toward(_rotor, 1.0 if running else 0.0, step * (ROTOR_UP if running else ROTOR_DOWN))
 		_drive(7, _rotor > 0.0, _rotor, 0.45 + _rotor * 0.55)
 	var burning := running and pedal > 0.5 and fast > top_speed * 0.6
 	_drive(6, burning, clampf(fast / top_speed, 0.0, 1.0), 0.9 + _rev * 0.2)
