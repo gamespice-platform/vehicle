@@ -92,7 +92,7 @@ Five chassis push a `RigidBody3D` themselves, from `gs_vehicle_craft.gd`. A defi
 
 `command.pitch`, `roll` and `yaw` are -1..1; `boost` and `stunt` are booleans. A hard landing or collision emits `impacted`, and the spawner takes it off the vehicle's health; a teleport does not count.
 
-**One native call a tick.** With GameSpice Sim level 85 or later a stock craft's rays, solve and forces are one `GSSimVehicleCraft.step`, in `gs-sim-vehicle/src/craft.rs`: a line for line twin of `gs_vehicle_physics.gd`, so a change to one is a change to both. A subclass that overrides `_drive`, `_rows`, `_cast`, `_solve` or `_flat` keeps the script path; overriding `_params` keeps the native one, which is given its numbers.
+**One native call a tick.** With GameSpice Sim level 85 or later a stock craft's rays, solve and forces are one `GSSimVehicleCraft.step`, in `gs-sim-vehicle/src/craft.rs`, which holds the arithmetic (`gs_vehicle_physics.gd` keeps only the array layout; without the library a craft gets no forces). A subclass that overrides `_drive`, `_rows`, `_cast`, `_solve` or `_flat` keeps the script path; overriding `_params` keeps the native one, which is given its numbers.
 
 **Turrets** are `gs_vehicle_mounts.gd`, one per instance, read from `def.meta.mounts`: `set_aim`, `step`, `muzzle_transform`, `try_fire`, `ammo`, `reload`, and `specs` / `pull` / `apply` for replication. The game owns damage. A mount that does not sit about the hull's forward (a door gun) gives `yaw_center_deg` (positive is left); `yaw_limit_deg` is then the half width either side of it.
 

@@ -68,4 +68,4 @@ func _params(_command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
 
 
 func _solve(input: PackedFloat64Array) -> PackedFloat64Array:
-	return _native.jet(input) if is_native() else Physics.jet(input)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+	return _native.jet(input) if is_native() else PackedFloat64Array()  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed

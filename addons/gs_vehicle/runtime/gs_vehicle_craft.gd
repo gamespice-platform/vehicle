@@ -15,9 +15,6 @@ const NATIVE_CLASS := &"GSSimVehicleCraft"
 const TICK_HOOKS: PackedStringArray = ["_params", "_step_native", "_feel_crash", "_water", "_ray_length", "wing_area"]
 const STEP_HOOKS: PackedStringArray = ["_drive", "_rows", "_cast", "_solve", "_flat"]
 
-## Off: every craft is solved in script.
-static var native_solve := true
-
 ## A crash: the body's speed changed by more than gravity explains. The spawner takes [param amount] off its health.
 signal impacted(speed_change: float, amount: float)
 
@@ -47,7 +44,6 @@ var _crash_native := false
 ## [member _native] when this chassis' step may run there.
 var _stepper: RefCounted = null
 var _gravity := 9.8
-var _query: PhysicsRayQueryParameters3D = null
 var _last_at := Vector3.ZERO
 var _last_velocity := Vector3.ZERO
 var _moving := false
@@ -112,7 +108,7 @@ func _fit_inertia(body: RigidBody3D) -> void:
 ## works any of them out its own way keeps the tick in script, with only the step in Rust.
 # hot-script: a comparison, and the hook check once per tunables.
 func _ticks_whole() -> bool:
-	if not native_solve or _stepper == null:
+	if _stepper == null:
 		return false
 	if _whole_tunables != tunables:
 		_whole_tunables = tunables
@@ -190,9 +186,9 @@ func _layout() -> void:
 
 
 ## Whether the arithmetic runs in Rust now.
-# hot-script: two comparisons.
+# hot-script: one comparison.
 func is_native() -> bool:
-	return native_solve and _native != null
+	return _native != null
 
 
 ## The chassis' 16 numbers, in [method _solve]'s order.
@@ -226,36 +222,11 @@ func _solve(_input: PackedFloat64Array) -> PackedFloat64Array:
 
 # native-twin: GSSimVehicleCraft.step
 func _cast(body: RigidBody3D, at: Transform3D, length: float) -> PackedFloat64Array:
-	if is_native():
-		return _native.probe(body, _mounts, _sides, length, ground_mask)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-	var out := PackedFloat64Array()
-	out.resize(_mounts.size() * Physics.ROW)
-	var space := body.get_world_3d().direct_space_state
-	if _query == null:
-		_query = PhysicsRayQueryParameters3D.new()
-		_query.exclude = [body.get_rid()]
-	var query := _query
-	query.collision_mask = ground_mask
-	var down := -at.basis.y
-	for i in _mounts.size():
-		var from := at * _mounts[i]
-		var row := i * Physics.ROW
-		out[row] = from.x
-		out[row + 1] = from.y
-		out[row + 2] = from.z
-		out[row + 8] = _sides[i]
-		query.from = from
-		query.to = from + down * length
-		var hit := space.intersect_ray(query)
-		if hit.is_empty():
-			continue
-		var normal: Vector3 = hit["normal"]
-		out[row + 3] = 1.0
-		out[row + 4] = from.distance_to(hit["position"] as Vector3)
-		out[row + 5] = normal.x
-		out[row + 6] = normal.y
-		out[row + 7] = normal.z
-	return out
+	if not is_native():
+		var none := PackedFloat64Array()
+		none.resize(_mounts.size() * Physics.ROW)
+		return none
+	return _native.probe(body, _mounts, _sides, length, ground_mask)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
 
 
 func _drive(command: GSVehicleCommand, delta: float) -> void:
@@ -268,7 +239,7 @@ func _drive(command: GSVehicleCommand, delta: float) -> void:
 	var g := _gravity * body.gravity_scale
 	if body.mass != _inertia_mass:
 		_fit_inertia(body)
-	if native_solve and _stepper != null:
+	if _stepper != null:
 		_step_native(body, command, g, delta)
 	else:
 		_step_script(body, at, v, command, g, delta)

@@ -4,7 +4,6 @@ extends RefCounted
 ## bit, and each one driven in the physics world.
 
 const TICK := 1.0 / 60.0
-const Physics := preload("res://addons/gs_vehicle/runtime/gs_vehicle_physics.gd")
 const Craft := preload("res://addons/gs_vehicle/runtime/gs_vehicle_craft.gd")
 const Mounts := preload("res://addons/gs_vehicle/runtime/gs_vehicle_mounts.gd")
 const SCRIPT_PATH := "res://addons/gs_vehicle/runtime/gs_vehicle_%s.gd"
@@ -31,7 +30,6 @@ func _init(suite: Node) -> void:
 
 func test_craft() -> void:
 	_test_command()
-	_test_parity()
 	_spawner = t._spawner()
 	var ground: StaticBody3D = t._wall(Vector3(4000, -0.5, -900), Vector3(120, 1, 2400))
 	await t.get_tree().physics_frame
@@ -60,61 +58,6 @@ func _test_command() -> void:
 	t._check(command.pitch == 1.0 and command.roll == -0.5 and command.yaw == 0.0, "pitch, roll and yaw are clamped and finite")
 	var back := GSVehicleCommand.from_array(command.to_array())
 	t._check(back.to_array() == command.to_array() and back.boost and back.stunt and not back.handbrake, "and survive the wire")
-	t._done()
-
-
-func _random_input(rng: RandomNumberGenerator, rows: int) -> PackedFloat64Array:
-	var at := Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(-3, 3), rng.randf_range(-0.6, 0.6))),
-		Vector3(rng.randf_range(-20, 20), rng.randf_range(0, 3), rng.randf_range(-20, 20)))
-	var b := at.basis
-	var v := Vector3(rng.randf_range(-30, 30), rng.randf_range(-5, 5), rng.randf_range(-90, 30))
-	var w := Vector3(rng.randf_range(-2, 2), rng.randf_range(-2, 2), rng.randf_range(-2, 2))
-	var com := at * Vector3(0.0, -0.1, 0.05)
-	var input := PackedFloat64Array([
-		b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z, at.origin.x, at.origin.y, at.origin.z,
-		v.x, v.y, v.z, w.x, w.y, w.z, 900.0, TICK, 800.0, 1200.0, 500.0, 9.8, com.x, com.y, com.z,
-	])
-	for i in 9:
-		var held := i in [3, 7, 8]
-		input.append(float(rng.randi() % 2) if held else rng.randf_range(-1.0, 1.0))
-	input.resize(Physics.ROWS)
-	for i in rows:
-		var point := at * Vector3(rng.randf_range(-1.5, 1.5), 0.0, rng.randf_range(-3, 3))
-		var normal := Vector3(rng.randf_range(-0.2, 0.2), 1.0, rng.randf_range(-0.2, 0.2)).normalized()
-		input.append_array(PackedFloat64Array([
-			point.x, point.y, point.z, float(rng.randi() % 4 > 0), rng.randf_range(0.0, 1.0), normal.x, normal.y, normal.z,
-			-1.0 if i % 2 == 0 else 1.0,
-		]))
-	return input
-
-
-func _test_parity() -> void:
-	t._section("craft arithmetic, native against script")
-	var waived: bool = t.NativeTests.new(t)._waived(Craft.NATIVE_CLASS)
-	var native: RefCounted = ClassDB.instantiate(Craft.NATIVE_CLASS) if ClassDB.class_exists(Craft.NATIVE_CLASS) else null
-	t._check(native != null or waived, "GameSpice Sim's craft class is loaded")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 41
-	var params := {
-		&"tracked": [1.5, 18.0, 0.4, 12000.0, 9000.0, 0.7, 1.0, 0.15, 1.0, 0.55, 0.5],
-		&"bike": [1800.0, 2500.0, 0.3, 1.6, 0.8, 0.15, 1.15, 0.55, 0.8, 2.0, 0.8],
-		&"boat": [5000.0, 0.4, 2.5, 0.002, 0.3, 0.6, 0.5, 2.0, -0.1],
-		&"jet": [0.6, 9000.0, 1.6, 2.0, 1.0, 3.1, 0.35, 120.0, 0.3, 1.0, 0.15, 3000.0, 0.5, 0.025, 0.6],
-		&"heli": [0.5, 9000.0, 1.0, 0.25, 0.12, 0.45, 0.4, 0.45, 0.0012, 1.9, 0.15, 0.8, 1.2, 1.0, 1.05, 0.6],
-	}
-	for kind: StringName in params:
-		var differ := 0
-		var forces := 0
-		for i in 300:
-			var input := _random_input(rng, 6)
-			for p in (params[kind] as Array).size():
-				input[Physics.PARAMS + p] = params[kind][p]
-			var want: PackedFloat64Array = Callable(Physics, kind).call(input)
-			forces += (want.size() - Physics.HEAD) / 6
-			if native != null:
-				differ += int(native.call(kind, input) != want)
-		t._check(differ == 0 and forces > 300, "%s is solved bit for bit" % kind, "%d of 300 differ, %d forces" % [differ, forces])
-
 	t._done()
 
 
@@ -378,33 +321,20 @@ func _test_slope() -> void:
 
 
 func _test_step() -> void:
-	t._section("the native tick against the script's")
+	t._section("the native tick")
 	var tuning := {"mass": 400.0, "engine_force": 3000.0, "brake_force": 3000.0, "top_speed": 15.0, "suspension_travel": 0.3}
 	for kind: String in ["tracked", "bike", "boat", "jet", "heli"]:
-		var ends: Array[Transform3D] = []
-		var stepped := false
-		var whole := false
-		var states: Array[PackedFloat64Array] = []
-		for native: bool in [true, false]:
-			Craft.native_solve = native
-			var numbers := {"water_level": 0.0} if kind == "boat" else {}
-			var vehicle := _make(kind, Vector3(5000 if kind == "boat" else 3985, 0.6, 60), tuning, numbers)
-			stepped = stepped or vehicle.chassis.get("_stepper") != null
-			await _drive(vehicle, GSVehicleCommand.make(0.8, 0.3, 0.0), 90)
-			whole = whole or vehicle.chassis.get("_whole") == true
-			states.append((vehicle.chassis.get("_state") as PackedFloat64Array).duplicate())
-			ends.append(vehicle.body().global_transform)
-			_spawner.remove(vehicle.instance_id)
-			await t.get_tree().physics_frame
-		Craft.native_solve = true
-		var apart := ends[0].origin.distance_to(ends[1].origin)
-		t._check(apart < 0.001, "a %s ends in the same place" % kind, "%.6f m apart after 90 ticks, native %s" % [apart, stepped])
-		t._check(stepped or not ClassDB.class_exists(Craft.NATIVE_CLASS), "and its tick ran in Rust when that is loaded")
+		var numbers := {"water_level": 0.0} if kind == "boat" else {}
+		var vehicle := _make(kind, Vector3(5000 if kind == "boat" else 3985, 0.6, 60), tuning, numbers)
+		var stepped: bool = vehicle.chassis.get("_stepper") != null
+		await _drive(vehicle, GSVehicleCommand.make(0.8, 0.3, 0.0), 90)
+		t._check(stepped or not ClassDB.class_exists(Craft.NATIVE_CLASS), "a %s's tick runs in Rust when that is loaded" % kind)
 		var has_tick := ClassDB.class_has_method(Craft.NATIVE_CLASS, &"tick") if ClassDB.class_exists(Craft.NATIVE_CLASS) else false
-		t._check(whole == has_tick and states[0] == states[1], "as one call, with the same state", "whole %s, %s / %s" % [whole, states[0], states[1]])
+		t._check(vehicle.chassis.get("_whole") == has_tick, "as one call", str(vehicle.chassis.get("_whole")))
+		_spawner.remove(vehicle.instance_id)
+		await t.get_tree().physics_frame
 	await _step_overrides()
 	await _step_bodies()
-	await _step_handover()
 	t._done()
 
 
@@ -469,23 +399,6 @@ func _step_bodies() -> void:
 	hover.chassis.apply_body()
 	t._check(body.center_of_mass.is_equal_approx(Vector3(0.0, -0.4, 0.0)), "any other chassis drops it from the origin", str(body.center_of_mass))
 	_spawner.remove(hover.instance_id)
-
-
-func _step_handover() -> void:
-	var swapped := _make("tracked", Vector3(3985, 0.6, 60), {"mass": 400.0})
-	swapped.chassis.set("crash_speed", 5.0)
-	var idle := GSVehicleCommand.make(0.0, 0.0, 0.0)
-	var was: bool = Craft.native_solve
-	await _drive(swapped, idle, 2)
-	Craft.native_solve = false
-	swapped.body().linear_velocity = Vector3(0.0, 15.0, 0.0)
-	await _drive(swapped, idle, 1)
-	var crashes := [0]
-	swapped.chassis.connect("impacted", func(_change: float, _amount: float) -> void: crashes[0] += 1)
-	Craft.native_solve = was
-	await _drive(swapped, idle, 1)
-	t._check(crashes[0] == 0, "speed gained while script drove is no crash to Rust", str(crashes[0]))
-	_spawner.remove(swapped.instance_id)
 
 
 func _test_mounts() -> void:
