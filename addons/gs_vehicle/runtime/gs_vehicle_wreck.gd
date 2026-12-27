@@ -7,10 +7,6 @@ extends Node
 
 const CHANNEL := "vehicle.wreck"
 const CLOCK_CLASS := &"GSSimVehicleWreckClock"
-## Overrides that keep the crash's clock and its smoke in script.
-const HOOKS: PackedStringArray = ["_physics_process", "_process", "_scrape"]
-const DAMAGE_HOOKS: PackedStringArray = ["distress", "wear_of"]
-
 ## The vehicle exploded at [param at] (world), the pieces having left with [param velocity].
 signal exploded(at: Vector3, velocity: Vector3)
 
@@ -73,23 +69,13 @@ func setup(p_body: RigidBody3D, p_breakage: GSVehicleBreakage) -> GSResult:
 	return GSResult.success(self)
 
 
-## GameSpice Sim's clock runs the crash and watches the damage, unless a game's script does either its own way.
+## GameSpice Sim's clock runs the crash and watches the damage.
 func _attach_clock() -> void:
 	if get_node_or_null(^"Clock") != null or not ClassDB.class_exists(CLOCK_CLASS):
-		return
-	if GSNativeHooks.overridden(self, GSVehicleWreck, HOOKS, "vehicle wreck"):
-		return
-	if breakage.damage != null and GSNativeHooks.overridden(breakage.damage, GSVehicleDamage, DAMAGE_HOOKS, "vehicle wreck"):
 		return
 	var clock: Node = ClassDB.instantiate(CLOCK_CLASS)
 	clock.name = "Clock"
 	add_child(clock)
-	set_physics_process(false)
-	set_process(false)
-	if not is_node_ready():
-		# Becoming ready turns both on again.
-		var _p := ready.connect(set_physics_process.bind(false), CONNECT_ONE_SHOT)
-		var _d := ready.connect(set_process.bind(false), CONNECT_ONE_SHOT)
 
 
 ## Starts the crash: the vehicle is thrown into a tumble and the knocks that follow tear it
@@ -126,44 +112,6 @@ func reset() -> void:
 			breakage.hit_threshold = _normal_threshold
 	_shown = -1.0
 	_update_plumes(0.0)
-
-
-func _physics_process(delta: float) -> void:
-	if body == null or breakage == null:
-		return
-
-	if phase == Phase.TUMBLING and breakage.simulate:
-		_time += delta
-		_since_impact += delta
-		_scrape()
-		var resting := impacts > 0 and body.linear_velocity.length() < rest_speed
-		if _time >= fuse or (_time >= min_tumble and resting):
-			explode()
-
-
-## A body dragged down a slope presses on it too gently for any one step to be a knock; every
-## [member impact_gap] seconds of touching it is one anyway, at the point it touches.
-func _scrape() -> void:
-	if _since_impact < impact_gap:
-		return
-
-	var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
-
-	if state == null or state.get_contact_count() == 0:
-		return
-
-	var at := body.to_local(state.get_contact_local_position(0))
-	var _e := breakage.hit(at, maxf(impact_dv, 1.0) * 3.0)
-
-
-func _process(_delta: float) -> void:
-	if body == null or breakage == null or breakage.damage == null:
-		return
-
-	var level := 1.0 if phase == Phase.BURNING else breakage.damage.distress()
-	if absf(level - _shown) > 0.02:
-		_shown = level
-		_update_plumes(level)
 
 
 ## The end now: all that is left comes off and flies, the body is thrown and left burning.

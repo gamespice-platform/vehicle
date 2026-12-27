@@ -9,9 +9,6 @@ extends Node3D
 
 const SHOTS := 6
 const Animator := preload("gs_vehicle_animator.gd")
-## Spool rates of a rotor, a second, as GSSimVehicleAnim turns it.
-const ROTOR_UP := 0.25
-const ROTOR_DOWN := 0.12
 ## Lowpass bus for the hull's own sounds heard from inside; made on first use, sends to SFX.
 const CAB_BUS := &"VehicleCab"
 const CAB_CUTOFF_HZ := 1400.0
@@ -37,9 +34,7 @@ var bus := &"Master"
 ## How many times each key has started, for a harness to read.
 var played: Dictionary[StringName, int] = {}
 
-## GSSimVehicleSound (gs-sim level 116) drives the loops unless a script overrides how they are driven.
-static var native_mix := true
-
+## GSSimVehicleSound (gs-sim level 116): the loops and the flyby watch.
 var _mix: Object = null
 var _animator: Animator = null
 ## A shot names no mount in [method play], so only a one-gun vehicle recoils from it. A host
@@ -49,21 +44,13 @@ var _paths: Dictionary = {}
 var _loops: Array[AudioStreamPlayer3D] = []
 var _shots: Array[AudioStreamPlayer3D] = []
 var _next := 0
-var _rev := 0.0
-var _spool := 0.0
-var _rotor := 0.0
-var _was_running := false
 var _seen := false
 var _speed := 0.0
-var _push := 0.0
 var _ground := &""
 var _interior := false
 var _occupants := -1
 var _health := -1.0
 var _damage_wait := 0.0
-var _flyby_wait := 0.0
-var _range := -1.0
-var _closing := false
 ## mount id -> weapon kind, and the rounds it had when last seen.
 var _kinds: Dictionary[StringName, StringName] = {}
 var _rounds: Dictionary[StringName, int] = {}
@@ -91,10 +78,7 @@ func setup(def: Object) -> void:
 
 func _bind_native() -> void:
 	_mix = null
-	if not native_mix or not ClassDB.class_exists(&"GSSimVehicleSound"):
-		return
-	if GSNativeHooks.overridden(self, load("res://addons/gs_vehicle/client/gs_vehicle_audio.gd"),
-			["_drive", "_roll", "_watch_pass", "_count"], "vehicle audio"):
+	if not ClassDB.class_exists(&"GSSimVehicleSound"):
 		return
 	var gains := PackedFloat64Array()
 	for key: StringName in LOOPS:
@@ -105,47 +89,11 @@ func _bind_native() -> void:
 
 ## Once a drawn frame. [param running] false (nobody driving, or wrecked) stops the engine. [param throttle] is the
 ## pedal where the game knows it; 0 lets the gain in speed stand in for it.
-# native-twin: GSSimVehicleSound.update
 func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	if _animator != null:
 		_animator.feed(running)
-	if _mix != null:
-		_update_native(speed, throttle, running, delta)
+	if _mix == null:
 		return
-	var fast := absf(speed)
-	var step := maxf(delta, 0.001)
-	_push = lerpf(_push, clampf((fast - _speed) / step / 4.0, 0.0, 1.0), clampf(step * 4.0, 0.0, 1.0))
-	_speed = fast
-	var pedal := maxf(absf(throttle), _push)
-	if _seen and running != _was_running:
-		_one_shot(&"start" if running else &"stop")
-	elif not _seen and running:
-		_spool = 1.0
-		_rotor = 1.0
-	_was_running = running
-	_seen = true
-	# The loops come up under the starter and die under the run-down.
-	_spool = move_toward(_spool, 1.0 if running else 0.0, step / (1.6 if running else 0.5))
-	var want := maxf(fast / top_speed, pedal * 0.6) if running else 0.0
-	_rev = move_toward(_rev, clampf(want, 0.0, 1.0), step * 1.5)
-	var on := _spool > 0.0
-	var loaded := _loops[1] != null
-	_drive(0, on, (1.0 - _rev * (0.8 if loaded else 0.0)) * _spool, 0.9 + _rev * 0.4)
-	_drive(1, on, _rev * _spool, 0.75 + _rev * 0.75)
-	_roll(fast)
-	if _loops[7] != null:
-		# A rotor turns up and runs down far slower than its engine, at the rates the animator draws it.
-		_rotor = move_toward(_rotor, 1.0 if running else 0.0, step * (ROTOR_UP if running else ROTOR_DOWN))
-		_drive(7, _rotor > 0.0, _rotor, 0.45 + _rotor * 0.55)
-	var burning := running and pedal > 0.5 and fast > top_speed * 0.6
-	_drive(6, burning, clampf(fast / top_speed, 0.0, 1.0), 0.9 + _rev * 0.2)
-	_damage_wait = maxf(_damage_wait - step, 0.0)
-	_flyby_wait = maxf(_flyby_wait - step, 0.0)
-	if _paths.has("flyby"):
-		_watch_pass(running and fast > top_speed * 0.4)
-
-
-func _update_native(speed: float, throttle: float, running: bool, delta: float) -> void:
 	var made: int = _mix.update(speed, throttle, running, delta, top_speed, _ground, _interior)
 	_speed = absf(speed)
 	_seen = true
@@ -263,46 +211,6 @@ func _one_shot(key: StringName) -> void:
 	player.volume_db = FALLOFF.get(key, NEAR).z + (CAB_DB if _interior else 0.0)
 	player.play()
 	_count(key)
-
-
-## Tracks turn on any ground; tyres change their sound with it; a hull in the water leaves a wake.
-func _roll(fast: float) -> void:
-	var rolling := clampf(fast / top_speed * 1.6, 0.0, 1.0) if fast > 0.5 else 0.0
-	var pitch := 0.8 + clampf(fast / top_speed, 0.0, 1.0) * 0.5
-	var wet := _ground == &"water"
-	_drive(2, _ground != &"" and not wet, rolling, pitch)
-	_drive(3, _ground == &"road", rolling, pitch)
-	_drive(4, _ground == &"dirt", rolling, pitch)
-	_drive(5, wet, rolling, pitch)
-
-
-func _watch_pass(fast_enough: bool) -> void:
-	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if camera == null:
-		return
-	var away := global_position.distance_to(camera.global_position)
-	if _range >= 0.0:
-		var closing := away < _range
-		if _closing and not closing and fast_enough and away < 150.0 and away > 8.0 and _flyby_wait <= 0.0:
-			_one_shot(&"flyby")
-			_flyby_wait = 4.0
-		_closing = closing
-	_range = away
-
-
-func _drive(index: int, on: bool, volume: float, pitch: float) -> void:
-	var player := _loops[index]
-	if player == null:
-		return
-	if not on or volume <= 0.01:
-		if player.playing:
-			player.stop()
-		return
-	player.volume_db = linear_to_db(volume) + FALLOFF.get(LOOPS[index], NEAR).z + (CAB_DB if _interior else 0.0)
-	player.pitch_scale = pitch
-	if not player.playing:
-		player.play()
-		_count(LOOPS[index])
 
 
 func _count(key: StringName) -> void:

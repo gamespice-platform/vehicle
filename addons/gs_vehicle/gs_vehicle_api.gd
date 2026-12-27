@@ -22,7 +22,7 @@ extends RefCounted
 #    carve() for a one-piece model), GSVehicleBreakage.harm_gate; GSVehicleWheeled.wheels(), set_wheel_grip(), wheel_grip().
 # 4: GSVehicleDebris.carve() sorts its triangles in GameSpice Sim's GSSimMeshCut.
 # 5: GSVehicleBatch (its native_drive): the spawner drives stock vehicles in one GSSimVehicles call when GameSpice Sim is
-#    loaded; GSVehicleBreakage.native_feel; GSVehicleChassis.native_rig(). Overrides stay in script.
+#    loaded; GSVehicleChassis.native_rig(). Driving overrides stay in script.
 # 6: tracked, bike, boat and jet chassis (their arithmetic in GSSimVehicleCraft when GameSpice Sim is loaded),
 #    GSVehicleCommand.pitch/roll/yaw/boost/stunt with to_array()/from_array(), turrets in gs_vehicle_mounts.gd.
 # 7: core/gs_vehicle_providers.gd (catalogues from addons/*/vehicle_provider.gd); runtime/gs_vehicle_pads.gd (spawn pads);

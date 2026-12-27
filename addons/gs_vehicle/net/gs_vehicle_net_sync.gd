@@ -46,6 +46,8 @@ const HEALTH_BITS := 7
 ## should be replicating its own roster rather than borrowing this field.
 const OCCUPANCY_BITS := 16
 
+static var _native: Object
+
 
 static func specs() -> Array[Dictionary]:
 	return [
@@ -89,31 +91,13 @@ static func properties() -> Array[StringName]:
 	return out
 
 
-## Copies a vehicle's state onto a replicating object.
+## Copies a vehicle's state onto a replicating object, in one GameSpice Sim call; nothing
+## is copied without the library.
 static func pull(vehicle: GSVehicleInstance, into: Object) -> void:
-	if vehicle == null or into == null or not vehicle.is_alive():
-		return
+	var net := native()
 
-	var transform := vehicle.node.global_transform
-	var rotation := transform.basis.get_rotation_quaternion()
-
-	into.set(&"net_x", transform.origin.x)
-	into.set(&"net_y", transform.origin.y)
-	into.set(&"net_z", transform.origin.z)
-	into.set(&"net_orientation", rotation)
-	into.set(&"net_speed", clampi(int(round(vehicle.speed() * 3.6)), 0, (1 << SPEED_BITS) - 1))
-	into.set(&"net_health", quantise_health(vehicle))
-	into.set(&"net_occupancy", occupancy_mask(vehicle))
-
-	var chassis := vehicle.chassis as GSVehicleChassis
-	# The wheels' angle is sent so a client can turn them.
-	#
-	# [b]It cannot be derived from anything else that is sent.[/b] A client watching a
-	# vehicle go round a corner knows the body is rotating and not which way the wheels
-	# are pointed — a car drifting sideways has its wheels on opposite lock — so a
-	# client without this draws every vehicle with its wheels straight ahead, which is
-	# the single most noticeable thing wrong with a networked car.
-	into.set(&"net_steering", quantise_steering(chassis.steering if chassis != null else 0.0))
+	if net != null:
+		net.call(&"pull", vehicle, into)
 
 
 ## Writes replicated state onto a mirroring node. The client half of [method pull].
@@ -123,29 +107,18 @@ static func pull(vehicle: GSVehicleInstance, into: Object) -> void:
 ## three games in this family have shipped. On a client every vehicle is a mirror and it
 ## is always safe; the machine where it is wrong is the server.
 static func apply(node: Node3D, from: Object) -> void:
-	if node == null or from == null:
-		return
+	var net := native()
 
-	var received: Variant = from.get(&"net_orientation")
-	var rotation: Quaternion = received if received is Quaternion else Quaternion.IDENTITY
+	if net != null:
+		net.call(&"apply", node, from)
 
-	# Normalised on arrival, and it is not optional: a quantised quaternion is not quite
-	# unit, and Basis(q) on one that is not unit scales the whole vehicle. The symptom is
-	# a car that grows and shrinks as it turns, which reads as a rendering bug rather
-	# than as a wire format.
-	if rotation.length_squared() < 0.000001:
-		rotation = Quaternion.IDENTITY
-	else:
-		rotation = rotation.normalized()
 
-	node.global_transform = Transform3D(
-		Basis(rotation),
-		Vector3(
-			float(from.get(&"net_x")),
-			float(from.get(&"net_y")),
-			float(from.get(&"net_z"))
-		)
-	)
+## [code]GSSimVehicleNet[/code], made once; null without the library.
+static func native() -> Object:
+	if _native == null and ClassDB.class_exists(&"GSSimVehicleNet"):
+		_native = ClassDB.instantiate(&"GSSimVehicleNet")
+
+	return _native
 
 
 ## A quaternion component, -1..1, as a signed integer of [constant QUAT_BITS] plus sign.
@@ -159,48 +132,9 @@ static func dequantise_unit(value: int) -> float:
 	return float(value) / float((1 << QUAT_BITS) - 1)
 
 
-## The steering angle as a signed byte over -90..90 degrees.
-static func quantise_steering(radians: float) -> int:
-	return clampi(int(round(rad_to_deg(radians) / 90.0 * 127.0)), -127, 127)
-
-
+## The wheels' angle back from the signed byte over -90..90 degrees.
 static func dequantise_steering(value: int) -> float:
 	return deg_to_rad(float(value) / 127.0 * 90.0)
-
-
-## Health as 0-100, rounded up so a live vehicle never reads as 0.
-##
-## An indestructible vehicle reads as 100 rather than as 0. A client cannot tell the
-## difference between "no health" and "not destructible", and drawing an empty bar over
-## a car nothing can hurt is worse than drawing a full one.
-static func quantise_health(vehicle: GSVehicleInstance) -> int:
-	if vehicle == null or vehicle.def == null or not vehicle.is_destructible():
-		return 100
-
-	if vehicle.health <= 0.0:
-		return 0
-
-	return clampi(int(ceil(vehicle.health / vehicle.def.max_health * 100.0)), 1, 100)
-
-
-## Which seats are occupied, as a bit per seat in definition order.
-##
-## [b]A mask rather than the rider ids.[/b] A client needs to know which seats are full
-## in order to draw a "get in" prompt and to place bodies; it does not need to know
-## [i]who[/i] is in a seat it cannot see into, and sending ids would be a per-vehicle
-## roster of everybody's position on the map.
-static func occupancy_mask(vehicle: GSVehicleInstance) -> int:
-	if vehicle == null or vehicle.def == null:
-		return 0
-
-	var mask := 0
-	var seats := vehicle.def.seats
-
-	for i in mini(seats.size(), OCCUPANCY_BITS):
-		if vehicle.occupants.has(seats[i].id):
-			mask |= 1 << i
-
-	return mask
 
 
 static func is_seat_occupied(mask: int, seat_index: int) -> bool:
