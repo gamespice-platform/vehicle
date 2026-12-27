@@ -11,29 +11,14 @@ const SOURCES: PackedStringArray = [
 	"recoil0", "recoil1", "recoil2", "recoil3", "rotor",
 ]
 const OPS: Dictionary[String, int] = {"move": 0, "turn": 1, "uv": 2, "scale": 3}
-## Never fed, a vehicle faster than this counts as occupied.
-const MOVING_SPEED := 1.3
-## Past this from the camera the wheels stop feeling for the ground.
-const RAY_RANGE := 80.0
-const Ground := preload("gs_vehicle_anim_ground.gd")
 
 var _def: Object = null
 var _body: Node3D = null
 var _solver: Object = null
-var _inputs := PackedFloat64Array([0.0, 0.0, 0.0])
 var _fed := false
 var _occupied := false
-var _moving := false
-var _last_at := Vector3.ZERO
 var _flags := -1
-var _height_wait := 0.0
 var _rigid: RigidBody3D = null
-var _viewport: Viewport = null
-var _ray: PhysicsRayQueryParameters3D = null
-var _ray_nodes: Array[Node3D] = []
-var _ray_rest := PackedVector3Array()
-var _ray_radius := PackedFloat32Array()
-var _ray_travel := PackedFloat32Array()
 ## One AnimationPlayer a clip group, so the canopy does not cut the gear short.
 var _players: Array[AnimationPlayer] = []
 var _player_bits := PackedInt32Array()
@@ -101,33 +86,21 @@ func crew(occupants: Dictionary) -> void:
 
 
 ## Where the vehicle is over the world is asked from the physics tick alone.
-# hot-script: ground queries and one distance check; the arithmetic is GSSimVehicleAnim
+# hot-script: one GSSimVehicleAnim.feel call; the queries are native
 func _physics_process(delta: float) -> void:
-	if _solver == null:
-		return
-	if not _body.is_visible_in_tree():
-		return
-	_height_wait -= delta
-	if _height_wait <= 0.0:
-		_height_wait = 0.25
-		var here := _body.global_position
-		_moving = here.distance_squared_to(_last_at) > MOVING_SPEED * MOVING_SPEED / 16.0
-		_last_at = here
-		if not _players.is_empty():
-			_inputs[1] = Ground.height(_body, _ray, _body.global_position)
-	if not _ray_nodes.is_empty():
-		_feel_ground(_body.global_transform)
+	if _solver != null:
+		# perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
+		_solver.call(&"feel", delta, not _players.is_empty())
 
 
-# hot-script: reads the transform and makes one GSSimVehicleAnim.step call
+# hot-script: reads the transform and makes one GSSimVehicleAnim.step_felt call
 func _process(delta: float) -> void:
 	if _solver == null or not _body.is_visible_in_tree():
 		return
-	var at := _body.global_transform
-	_inputs[0] = 1.0 if (_occupied if _fed else _moving) else 0.0
-	_inputs[2] = 1.0 if _rigid == null or _rigid.freeze else 0.0
+	var occupied := int(_occupied) if _fed else -1
+	var frozen := _rigid == null or _rigid.freeze
 	# perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-	var flags: int = _solver.call(&"step", delta, at, _inputs)
+	var flags: int = _solver.call(&"step_felt", delta, _body.global_transform, occupied, frozen)
 	if flags != _flags:
 		_play(flags)
 
@@ -145,22 +118,21 @@ func _build() -> bool:
 	if _body == null or anim.is_empty():
 		return false
 	_rigid = _body as RigidBody3D
-	_last_at = _body.global_position
-	_viewport = get_viewport()
+	var wheels: Array = []
+	var radius := PackedFloat32Array()
+	var travel := PackedFloat32Array()
 	var rays: Array = anim.get("rays", [])
 	for entry: Dictionary in rays:
 		var wheel := _body.get_node_or_null(NodePath(String(entry["path"]))) as Node3D
 		if wheel == null:
 			continue
-		_ray_nodes.append(wheel)
-		_ray_rest.append(_body.global_transform.affine_inverse() * wheel.global_position)
-		_ray_radius.append(float(entry.get("radius", 0.4)))
-		_ray_travel.append(float(entry.get("travel", 0.15)))
-	_inputs.resize(3 + _ray_nodes.size())
-	_ray = PhysicsRayQueryParameters3D.new()
+		wheels.append(wheel)
+		radius.append(float(entry.get("radius", 0.4)))
+		travel.append(float(entry.get("travel", 0.15)))
+	var ray := PhysicsRayQueryParameters3D.new()
 	var own := _body as CollisionObject3D
 	if own != null:
-		_ray.exclude = [own.get_rid()]
+		ray.exclude = [own.get_rid()]
 
 	var targets: Array = []
 	var ops := PackedFloat64Array()
@@ -200,7 +172,8 @@ func _build() -> bool:
 	])
 	if ClassDB.class_exists(NATIVE_CLASS):
 		var kernel: Object = ClassDB.instantiate(NATIVE_CLASS)
-		if kernel.has_method(&"has_rotor") and bool(kernel.call(&"setup", params, ops, targets)):
+		if kernel.has_method(&"step_felt") and bool(kernel.call(&"setup", params, ops, targets)) \
+				and bool(kernel.call(&"rig_ground", _body, ray, wheels, radius, travel)):
 			_solver = kernel
 	# Without GameSpice Sim the clips, doors and wake still play; no part is posed.
 	return true
@@ -370,18 +343,3 @@ func _play(flags: int) -> void:
 		elif on != (_flags & bit != 0):
 			_players[i].play(_player_on[i] if on else _player_off[i])
 	_flags = flags
-
-
-## Each near wheel's rise above (or droop below) where the model rests it.
-# hot-script: space queries and node writes, which only the engine can do
-func _feel_ground(at: Transform3D) -> void:
-	var camera := _viewport.get_camera_3d()
-	var near := camera != null and camera.global_position.distance_squared_to(at.origin) < RAY_RANGE * RAY_RANGE
-	var up := at.basis.y
-	var simulated := _rigid != null and not _rigid.freeze
-	for i: int in _ray_nodes.size():
-		var rise := 0.0
-		# A simulating body moves its VehicleWheel3Ds itself.
-		if near and not (simulated and _ray_nodes[i] is VehicleWheel3D):
-			rise = Ground.rise(_body, _ray, at * _ray_rest[i], up, _ray_radius[i], _ray_travel[i])
-		_inputs[3 + i] = rise
