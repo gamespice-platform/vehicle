@@ -87,39 +87,3 @@ func test_walker() -> void:
 
 
 ## The script and gs-sim give the same hits and the same walk, bit for bit. Skipped checks pass without gs-sim.
-func test_people_parity() -> void:
-	t._section("people: script and native agree")
-
-	var spawner: GSVehicleSpawner = t._spawner()
-	var jeep: GSVehicleInstance = spawner.spawn(&"jeep", Vector3(400, 1, 0))
-	var body := jeep.body()
-	body.rotation = Vector3(0.1, 0.7, -0.05)
-	var random := RandomNumberGenerator.new()
-	var walks: Array[String] = []
-	for native in [false, true]:
-		Walker.native = native
-		var walker: RefCounted = Walker.new()
-		var asked := [0]
-		walker.path = func(from: Vector3, to: Vector3) -> Variant:
-			asked[0] += 1
-			if asked[0] % 5 == 0:
-				return null
-			return PackedVector3Array([from.lerp(to, 0.25), from.lerp(to, 0.6) + Vector3(0, 0.3, 0), to])
-		random.seed = 13
-		var at := Vector3.ZERO
-		var goal := Vector3(12, 0, 9)
-		var row := ""
-		for tick in 600:
-			if tick % 90 == 0:
-				goal = Vector3(random.randf_range(-20, 20), random.randf_range(-1, 1), random.randf_range(-20, 20))
-			var towards: Vector3 = walker.next(3, at, goal, 1.0 / 60.0)
-			at = at.move_toward(towards, 0.2)
-			if tick % 250 == 249:
-				walker.forget(3)
-			row += var_to_str(towards)
-		walks.append(row + str(asked[0]))
-	Walker.native = true
-	t._check(walks[0] == walks[1], "the same corners on the same searches")
-
-	spawner.queue_free()
-	t._done()

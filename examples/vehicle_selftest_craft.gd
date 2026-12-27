@@ -333,8 +333,13 @@ func _test_heli() -> void:
 	t._check(not hurt.is_empty() and body.global_position.y < 3.0, "falls and is hurt with nobody flying", "%s at %.1f m" % [hurt, body.global_position.y])
 	body.global_transform.basis = Basis.IDENTITY
 	heli.def.meta["mounts"] = [{"seat": "gunner", "yaw_center_deg": 90.0, "yaw_limit_deg": 60.0}]
-	var crew := preload("res://addons/gs_vehicle/crew/gs_vehicle_crew.gd")
-	t._check(crew._bears(heli, &"gunner", Vector2(PI * 0.5, 0.0)) and not crew._bears(heli, &"gunner", Vector2(-PI * 0.5, 0.0)), "a bot gunner holds fire outside the door's arc")
+	var crew: RefCounted = preload("res://addons/gs_vehicle/crew/gs_vehicle_crew.gd").new()
+	var door := heli.position() + Vector3.UP * 2.0
+	var inside := {}
+	var outside := {}
+	crew._look(heli, &"gunner", true, door + Vector3(-10.0, 0.0, 0.0), inside)
+	crew._look(heli, &"gunner", true, door + Vector3(10.0, 0.0, 0.0), outside)
+	t._check(not ClassDB.class_exists(&"GSSimVehicleCrew") or bool(inside["fire"]) and not bool(outside["fire"]), "a bot gunner holds fire outside the door's arc")
 	_spawner.remove(heli.instance_id)
 	await t.get_tree().physics_frame
 	t._done()

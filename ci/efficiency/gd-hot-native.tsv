@@ -93,10 +93,7 @@ addons/gs_vehicle/runtime/gs_vehicle_debris.gd::_cutter::hot_gdscript	3
 addons/gs_vehicle/runtime/gs_vehicle_debris.gd::live_count::hot_gdscript	1
 addons/gs_vehicle/runtime/gs_vehicle_debris.gd::spawn_box::hot_gdscript	18
 addons/gs_vehicle/runtime/gs_vehicle_debris.gd::throw::hot_gdscript	16
-addons/gs_vehicle/runtime/gs_vehicle_driver.gd::_advance_waypoints::hot_gdscript	16
 addons/gs_vehicle/runtime/gs_vehicle_driver.gd::_finish::hot_gdscript	3
-addons/gs_vehicle/runtime/gs_vehicle_driver.gd::_speed_for::hot_gdscript	6
-addons/gs_vehicle/runtime/gs_vehicle_driver.gd::_track_stuck::hot_gdscript	15
 addons/gs_vehicle/runtime/gs_vehicle_driver.gd::current_waypoint::hot_gdscript	1
 addons/gs_vehicle/runtime/gs_vehicle_driver.gd::drive::hot_gdscript	11
 addons/gs_vehicle/runtime/gs_vehicle_driver.gd::has_route::hot_gdscript	1

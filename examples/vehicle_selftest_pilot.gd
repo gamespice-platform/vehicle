@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Bot pilots: GameSpice Sim's stick against the script's, and aircraft flown by the crew at a wall and into a gun run.
+## Bot pilots: aircraft flown by the crew at a wall and into a gun run.
 
 const TICK := 1.0 / 60.0
 const Pilot := preload("res://addons/gs_vehicle/crew/gs_vehicle_pilot.gd")
@@ -18,7 +18,6 @@ func _init(suite: Node) -> void:
 
 
 func test_pilots() -> void:
-	_test_parity()
 	_craft = CraftTests.new(t)
 	_craft._spawner = t._spawner()
 	var hz := Engine.physics_ticks_per_second
@@ -30,41 +29,6 @@ func test_pilots() -> void:
 	Engine.physics_ticks_per_second = hz
 	_craft._spawner.queue_free()
 	await t.get_tree().physics_frame
-
-
-func _test_parity() -> void:
-	t._section("a bot pilot, native against script")
-	var waived: bool = t.NativeTests.new(t)._waived(Pilot.NATIVE_CLASS)
-	var here := ClassDB.class_exists(Pilot.NATIVE_CLASS)
-	t._check(here or waived, "GameSpice Sim's pilot class is loaded")
-	var rows: Array[String] = []
-	var turned := 0
-	var rng := RandomNumberGenerator.new()
-	for native: bool in [false, true]:
-		Pilot.native = native
-		rng.seed = 19
-		var row := PackedStringArray()
-		for flight in 60:
-			var pilot := Pilot.new()
-			pilot.begin(flight % 2 == 0, rng.randf_range(-20, 20))
-			for tick in 60:
-				var at := Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(-3, 3), rng.randf_range(-0.6, 0.6))),
-					Vector3(rng.randf_range(-50, 50), rng.randf_range(0, 130), rng.randf_range(-50, 50)))
-				if tick % 6 == 0:
-					var speed := rng.randf_range(0, 90)
-					row.append(var_to_str(pilot.looks(at, Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * speed).to_byte_array()))
-					var clear := PackedFloat64Array()
-					for i in 5:
-						clear.append(rng.randf_range(0, 90) if rng.randi() % 2 == 0 else INF)
-					pilot.found(clear)
-				var to := Vector3(rng.randf_range(-300, 300), rng.randf_range(0, 60), rng.randf_range(-300, 300))
-				var stick := pilot.fly(at, to, rng.randi() % 3, TICK)
-				turned += int(absf(stick[3]) > 0.0)
-				row.append(var_to_str(stick.to_byte_array()))
-		rows.append("\n".join(row))
-	Pilot.native = true
-	t._check((rows[0] == rows[1] or not here) and turned > 1000, "looks and flies the same, bit for bit", "%d turns" % turned)
-	t._done()
 
 
 ## Flies [param vehicle] with a crew of one for up to [param ticks], until [param done] says so. The highest and lowest it

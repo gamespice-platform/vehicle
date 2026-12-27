@@ -133,15 +133,12 @@ var _last_command: GSVehicleCommand = null
 
 const NATIVE_CLASS := &"GSSimVehicleDriver"
 
-## Off to run the script twin: read once, as a driver is made.
-static var native := true
-
-## Whether GameSpice Sim steps this driver. A subclass keeps the script, so its overrides are honoured.
+## Whether GameSpice Sim is here to step this driver: without it the vehicle is held on its brake.
 var _stepped := false
 
 
 func _init() -> void:
-	_stepped = native and ClassDB.class_exists(NATIVE_CLASS) and (get_script() as Script).get_base_script() == null
+	_stepped = ClassDB.class_exists(NATIVE_CLASS)
 
 
 # --- Where to go --------------------------------------------------------------
@@ -213,85 +210,8 @@ func drive_from(
 ) -> GSVehicleCommand:
 	if _stepped:
 		return _drive_native(position, forward, right, velocity, delta)
-
 	var command := GSVehicleCommand.new()
-
-	if not has_route():
-		state = State.ARRIVED if not route.is_empty() else State.IDLE
-		# Braking rather than coasting on arrival. A vehicle handed no command rolls on
-		# at whatever speed it had, and "arrived" then means "went past".
-		command.brake = 1.0
-		return _finish(command)
-
-	var heading := forward.normalized() if forward.length_squared() > 0.0 else Vector3.FORWARD
-	var side := right.normalized() if right.length_squared() > 0.0 else Vector3.RIGHT
-
-	var speed := velocity.dot(heading)
-	var goal := _advance_waypoints(position)
-
-	if not has_route():
-		state = State.ARRIVED
-		command.brake = 1.0
-		return _finish(command)
-
-	var to_goal := goal - position
-	to_goal.y = 0.0
-
-	var distance := to_goal.length()
-
-	if distance <= 0.001:
-		command.brake = 1.0
-		return _finish(command)
-
-	var wanted := to_goal / distance
-
-	# The signed angle, in the vehicle's own frame. A world-space yaw is wrong on
-	# anything that pitches or rolls, and a vehicle on a hillside pitches.
-	var forward_dot := clampf(wanted.dot(heading), -1.0, 1.0)
-	var side_dot := wanted.dot(side)
-	var angle := acos(forward_dot)
-	var signed_angle := angle if side_dot >= 0.0 else -angle
-
-	var was_reversing := state == State.REVERSING
-	_track_stuck(speed, delta)
-
-	# DEBUG on the EDGE into reversing, never per tick: "why has my convoy stopped" is
-	# the question this state exists to answer, and a vehicle that gets stuck over and
-	# over at one spot is a route through something solid, which is the level's bug.
-	if state == State.REVERSING and not was_reversing:
-		_log_stuck(position)
-
-	if state == State.REVERSING:
-		return _finish(_reverse(command, signed_angle, delta))
-
-	state = State.DRIVING
-
-	# +1 steers right, and right is +X in the vehicle's own basis. That is
-	# GSVehicleCommand's convention and not Godot's; GSVehicleWheeled flips it once,
-	# where the engine's own signs are documented.
-	command.steer = clampf(
-		signed_angle / deg_to_rad(maxf(steering_response_deg, 1.0)), -1.0, 1.0
-	)
-
-	var wanted_speed := _speed_for(angle, distance)
-
-	if speed > wanted_speed:
-		# Braking rather than lifting off, because a vehicle that only lifts off enters
-		# every corner at whatever speed the straight left it at.
-		command.throttle = 0.0
-		command.brake = clampf((speed - wanted_speed) * brake_gain / maxf(target_speed, 1.0), 0.0, 1.0)
-	else:
-		command.throttle = clampf(
-			(wanted_speed - speed) / maxf(target_speed, 1.0) + 0.25, 0.0, 1.0
-		)
-
-	if (
-		handbrake_angle_deg > 0.0
-		and absf(signed_angle) >= deg_to_rad(handbrake_angle_deg)
-		and speed >= handbrake_min_speed
-	):
-		command.handbrake = true
-
+	command.brake = 1.0
 	return _finish(command)
 
 
@@ -332,91 +252,6 @@ func _log_stuck(position: Vector3) -> void:
 		"waypoint": index,
 		"of": route.size(),
 	})
-
-
-## The speed to be doing, given how sharp the corner is and how close the end is.
-func _speed_for(angle: float, distance: float) -> float:
-	var sharpness := clampf(angle / PI, 0.0, 1.0)
-	var wanted := target_speed * (1.0 - sharpness * corner_slowdown)
-
-	if is_last_waypoint():
-		# Eased down over the last stretch rather than switched at the radius. A
-		# vehicle that drove flat out to the arrival circle and then braked stops
-		# somewhere past it, every time.
-		var closing := clampf(distance / maxf(arrive_radius * 4.0, 1.0), 0.0, 1.0)
-		wanted = minf(wanted, target_speed * lerpf(arrive_slowdown, 1.0, closing))
-
-	return maxf(wanted, 0.0)
-
-
-## Moves past waypoints that have been reached. Returns the point to aim at.
-func _advance_waypoints(position: Vector3) -> Vector3:
-	while has_route():
-		var point := route[index]
-		var flat := point - position
-		flat.y = 0.0
-
-		var radius := arrive_radius if is_last_waypoint() else waypoint_radius
-
-		if flat.length() > radius:
-			break
-
-		index += 1
-
-	if not has_route():
-		return position
-
-	var goal := route[index]
-
-	# Aim a little past the waypoint, along the leg that follows it. This is what makes
-	# the difference between cutting every corner and taking a line through them.
-	if look_ahead > 0.0 and index + 1 < route.size():
-		var leg := route[index + 1] - goal
-		if leg.length() > 0.001:
-			goal += leg.normalized() * minf(look_ahead, leg.length() * 0.5)
-
-	return goal
-
-
-func _track_stuck(speed: float, delta: float) -> void:
-	if state == State.REVERSING:
-		_reversing_for += delta
-
-		if _reversing_for >= reverse_time:
-			state = State.DRIVING
-			_reversing_for = 0.0
-			_stuck_for = 0.0
-
-		return
-
-	var asking := _last_command != null and _last_command.throttle > 0.2
-
-	if asking and absf(speed) < stuck_speed:
-		_stuck_for += delta
-
-		if stuck_time > 0.0 and _stuck_for >= stuck_time:
-			state = State.REVERSING
-			_reversing_for = 0.0
-	else:
-		_stuck_for = 0.0
-
-
-func _reverse(
-	command: GSVehicleCommand, signed_angle: float, _delta: float
-) -> GSVehicleCommand:
-	command.throttle = -1.0
-
-	var steer := clampf(
-		signed_angle / deg_to_rad(maxf(steering_response_deg, 1.0)), -1.0, 1.0
-	)
-
-	# Backing out along the line you drove in on puts you back where you were. Turning
-	# the other way is what changes the situation — and reversing inverts the steering
-	# geometry anyway, so the sign flip is what makes the wheel point where a person
-	# would put it.
-	command.steer = -steer if counter_steer_reversing else steer
-
-	return command
 
 
 func _finish(command: GSVehicleCommand) -> GSVehicleCommand:

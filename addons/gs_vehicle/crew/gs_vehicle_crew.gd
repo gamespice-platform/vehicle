@@ -35,9 +35,6 @@ const ON_TARGET := 0.06
 const LOOK := 0.1
 const NATIVE_CLASS := &"GSSimVehicleCrew"
 
-## Off to run the script twin of the aim.
-static var native := true
-
 ## Callable(from, to) -> PackedVector3Array, empty for "drive straight", or null for "not this tick".
 var path: Callable = Callable()
 var goal: Callable = Callable()
@@ -183,26 +180,12 @@ static func _armed_driver(vehicle: Object) -> bool:
 	return false
 
 
-## Whether a gun with an arc can point there at all, so a bot does not fire into the stop of its mount.
-static func _bears(vehicle: Object, seat_id: StringName, aim: Vector2) -> bool:
-	for mount: Dictionary in vehicle.def.meta.get("mounts", []):
-		if StringName(str(mount.get("seat", ""))) != seat_id or not mount.has("yaw_center_deg"):
-			continue
-		var world := Basis.from_euler(Vector3(aim.y, aim.x, 0.0)) * Vector3.FORWARD
-		var local: Vector3 = (vehicle.node as Node3D).global_basis.orthonormalized().inverse() * world
-		var off := angle_difference(deg_to_rad(float(mount["yaw_center_deg"])), atan2(-local.x, -local.z))
-		if absf(off) > deg_to_rad(float(mount.get("yaw_limit_deg", 180.0))):
-			return false
-	return true
-
-
-## Where to aim from [param vehicle] at [param at], and whether the seat's gun reaches there.
+## Where to aim from [param vehicle] at [param at], and whether the seat's gun reaches there: a gun with an arc does
+## not fire into the stop of its mount.
 # native-twin: GSSimVehicleCrew.look
 func _look(vehicle: Object, seat_id: StringName, may_fire: bool, at: Vector3, out: Dictionary) -> void:
 	var from: Vector3 = vehicle.position() + Vector3.UP * 2.0
-	if not native or not ClassDB.class_exists(NATIVE_CLASS) or (get_script() as Script).get_base_script() != null:
-		out["aim"] = angles(from, at)
-		out["fire"] = may_fire and _bears(vehicle, seat_id, out["aim"])
+	if not ClassDB.class_exists(NATIVE_CLASS):
 		return
 	var arcs := PackedFloat64Array()
 	for mount: Dictionary in vehicle.def.meta.get("mounts", []):
