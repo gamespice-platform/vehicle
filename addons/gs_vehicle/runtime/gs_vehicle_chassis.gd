@@ -36,6 +36,10 @@ const VEHICLE_HOOKS: PackedStringArray = ["forward_speed", "velocity", "body", "
 var _rig: RefCounted = null
 var _rig_tunables: GSVehicleTunables = null
 var _rig_node: Node = null
+## The rig a chassis with its own hooks writes through, see [method _push_rig].
+var _push: RefCounted = null
+var _push_tunables: GSVehicleTunables = null
+var _push_node: Node = null
 
 
 # --- Called by the spawner ----------------------------------------------------
@@ -200,6 +204,16 @@ func native_rig() -> RefCounted:
 		_rig_node = vehicle.node
 		_rig = null if _overridden() else _make_rig()
 	return _rig
+
+
+## The rig the stock [method _drive] writes the body through when a hook of this chassis is overridden, or null without
+## GameSpice Sim. Built on first use and again when the body or the tunables are swapped.
+func _push_rig() -> RefCounted:
+	if _push_tunables != tunables or _push_node != vehicle.node:
+		_push_tunables = tunables
+		_push_node = vehicle.node
+		_push = _make_rig()
+	return _push
 
 
 func _overridden() -> bool:

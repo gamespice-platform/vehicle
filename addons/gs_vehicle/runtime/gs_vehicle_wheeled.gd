@@ -176,12 +176,9 @@ func parks_on_brake() -> bool:
 	return true
 
 
-func _drive(command: GSVehicleCommand, _delta: float) -> void:
-	var body := vehicle.node as VehicleBody3D
-
-	if body == null:
-		return
-
+func _drive(command: GSVehicleCommand, delta: float) -> void:
+	# gs-sim's GSSimVehicleRig.push writes the wheels. What it has to know about them:
+	#
 	# BOTH SIGNS ARE FLIPPED, and neither is a guess. Measured on 4.7.2 and confirmed
 	# against Godot's own source (`scene/3d/physics/vehicle_body_3d.cpp`):
 	#
@@ -197,17 +194,13 @@ func _drive(command: GSVehicleCommand, _delta: float) -> void:
 	# `GSVehicleCommand` says forward is -Z and +1 steers right, because that is what
 	# the rest of this family says. The translation belongs here, once, rather than in
 	# every game that ever spawns a car.
-	body.steering = -steering
-
-	var force := engine_force_for(command.throttle)
-
-	# Divided across the driven wheels, because Godot's `set_engine_force` writes the
+	#
+	# The engine force is divided across the driven wheels, because Godot's `set_engine_force` writes the
 	# SAME figure onto every wheel marked for traction — so a four-wheel-drive scene
 	# given the whole number accelerates twice as hard as a rear-wheel-drive one from
 	# the same tunables, and the operator who tuned it on one car finds the other
 	# undriveable.
-	body.engine_force = -force / float(maxi(_driven_wheels.size(), 1))
-
+	#
 	# THE BRAKES ARE FORCES, AND GODOT TAKES AN IMPULSE. A wheel's `brake` is Bullet's
 	# `maxImpulse` for the rolling friction at the contact, in newton-seconds, applied once
 	# per physics step (`_update_friction` in the same source; the engine force, by
@@ -224,15 +217,11 @@ func _drive(command: GSVehicleCommand, _delta: float) -> void:
 	#
 	# One more fact from that source: a wheel with any engine force on it ignores its
 	# brake entirely, so throttle and brake together is throttle.
-	var step := step_seconds()
-	var foot := tunables.brake_force * command.brake * step / float(maxi(_wheels.size(), 1))
-	var hand := (
-		tunables.handbrake_force * step / float(maxi(_handbrake_wheels.size(), 1))
-		if command.handbrake else 0.0
-	)
-
-	for wheel in _wheels:
-		wheel.brake = foot + (hand if _handbrake_wheels.has(wheel) else 0.0)
+	var rig := _push_rig()
+	if rig != null:
+		var row := PackedFloat64Array()
+		super._add_inputs(command, row)
+		rig.push(row, engine_force_for(command.throttle), vehicle.forward_speed(), step_seconds(), delta)
 
 	# The slide. The brake alone never breaks a rear wheel loose (Godot's vehicle does not
 	# lock one), so a handbrake turn is the rear tyres' grip let go while it is held.
@@ -250,8 +239,8 @@ func _make_rig() -> RefCounted:
 	var held := PackedByteArray()
 	for wheel in _wheels:
 		held.append(1 if _handbrake_wheels.has(wheel) else 0)
-	var rig: RefCounted = ClassDB.instantiate(GSVehicleBatch.RIG_CLASS)
-	return rig if rig.set_wheeled(body, tunables, _wheels, held, _driven_wheels.size()) else null
+	var rig := GSNativeHooks.make(GSVehicleBatch.RIG_CLASS, "a car does not drive")
+	return rig if rig != null and rig.set_wheeled(body, tunables, _wheels, held, _driven_wheels.size()) else null
 
 
 func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:

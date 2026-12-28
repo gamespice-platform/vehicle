@@ -36,24 +36,12 @@ func _layout() -> void:
 			_sides.append(1.0 if i == 4 else 0.0)
 
 
-func _rows(body: RigidBody3D, at: Transform3D) -> PackedFloat64Array:
-	var water := water_height if water_height.is_valid() else _flat
-	if is_native():
-		return _native.water(body, _mounts, _sides, water)  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-	var out := PackedFloat64Array()
-	out.resize(_mounts.size() * Physics.ROW)
-	for i in _mounts.size():
-		var point := at * _mounts[i]
-		var row := i * Physics.ROW
-		out[row] = point.x
-		out[row + 1] = point.y
-		out[row + 2] = point.z
-		out[row + 8] = _sides[i]
-		var height: float = water.call(float(point.x), float(point.z))
-		if not is_nan(height):
-			out[row + 3] = 1.0
-			out[row + 4] = height
-	return out
+func _rows(body: RigidBody3D, _at: Transform3D) -> PackedFloat64Array:
+	if _native == null:
+		var none := PackedFloat64Array()
+		none.resize(_mounts.size() * Physics.ROW)
+		return none
+	return _native.water(body, _mounts, _sides, water_height if water_height.is_valid() else _flat)
 
 
 func _flat(_x: float, _z: float) -> float:

@@ -12,9 +12,9 @@ extends RefCounted
 ##
 ## No `class_name`: preload this by path.
 ##
-## The loop over people is gs-sim's GSSimVehicleRunOver; without the library nobody is run over.
+## The loops over vehicles and people are gs-sim's GSSimVehicleRunOver; without the library nobody is run over.
 
-const NATIVE_CLASS := &"GSSimVehicleRunOver"
+const PATH := "res://addons/gs_vehicle/runtime/gs_vehicle_run_over.gd"
 
 ## Speed, m/s, under which a vehicle only pushes past.
 var min_speed := 4.0
@@ -39,22 +39,22 @@ var hit_damage := PackedFloat32Array()
 var _now := 0.0
 ## Person id -> the time they can be hit again.
 var _safe: Dictionary = {}  # perf-lint: allow untyped_array passed to a Rust #[func] VarDictionary param (typed fails)
-var _solver: Object = null
-var _reach := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
+var _solver: RefCounted = null
+## Whether a subclass has its own [method _sweep].
+var _own_sweep := false
 
 
 func _init() -> void:
-	if ClassDB.class_exists(NATIVE_CLASS):
-		_solver = ClassDB.instantiate(NATIVE_CLASS)
+	_solver = GSNativeHooks.make(&"GSSimVehicleRunOver", "nobody is run over")
+	_own_sweep = GSNativeHooks.overridden(self, load(PATH), PackedStringArray(["_sweep"]), "vehicle run over")
 
 
 ## The vehicles fast enough to hurt anybody.
-# hot-script: a handful of vehicles and one speed each; people are only gathered when one is fast.
 func moving(vehicles: Array) -> Array[GSVehicleInstance]:
 	var out: Array[GSVehicleInstance] = []
-	for vehicle: GSVehicleInstance in vehicles:
-		if vehicle.velocity().length_squared() >= min_speed * min_speed:
-			out.append(vehicle)
+	if _solver != null:
+		_solver.min_speed = min_speed
+		_solver.moving(vehicles, out)
 	return out
 
 
@@ -69,8 +69,29 @@ func forget(id: int) -> void:
 
 ## Fills the hit lists and returns how many there are. [param feet] are the people on foot, in the
 ## order of [param ids]; [param delta] is the time since the last step, so a fast hull is swept.
-# hot-script: runs only while a vehicle is over min_speed; the loop over people is GSSimVehicleRunOver.step.
 func step(fast: Array[GSVehicleInstance], ids: PackedInt64Array, feet: PackedVector3Array, delta: float) -> int:
+	if _solver != null:
+		_solver.min_speed = min_speed
+		_solver.radius = radius
+		_solver.height = height
+		_solver.roof = roof
+		_solver.cooldown = cooldown
+		_solver.damage_per_speed = damage_per_speed
+		_solver.min_mass_scale = min_mass_scale
+		_solver.max_mass_scale = max_mass_scale
+	if _own_sweep:
+		return _step_own(fast, ids, feet, delta)
+	if _solver == null:
+		return 0
+	var hits: int = _solver.step_all(fast, ids, feet, _safe, _now, delta)
+	hit_ids = _solver.hit_ids
+	hit_vehicles = _solver.hit_vehicles
+	hit_damage = _solver.hit_damage
+	return hits
+
+
+## [method step] for a subclass with its own [method _sweep], asked once a fast vehicle.
+func _step_own(fast: Array[GSVehicleInstance], ids: PackedInt64Array, feet: PackedVector3Array, delta: float) -> int:
 	hit_ids.clear()
 	hit_vehicles.clear()
 	hit_damage.clear()
@@ -79,10 +100,7 @@ func step(fast: Array[GSVehicleInstance], ids: PackedInt64Array, feet: PackedVec
 		if body == null:
 			continue
 		var velocity := body.linear_velocity
-		var inverse := body.global_transform.affine_inverse()
-		var hull := vehicle.hull()
-		var middle := vehicle.hull_centre()
-		var hit := _sweep(inverse, velocity, hull, middle, ids, feet, delta)
+		var hit := _sweep(body.global_transform.affine_inverse(), velocity, vehicle.hull(), vehicle.hull_centre(), ids, feet, delta)
 		var weight := clampf(body.mass * 0.001, min_mass_scale, max_mass_scale)
 		var speed := Vector3(velocity.x, 0.0, velocity.z).length()
 		var damage := (speed - min_speed * 0.5) * damage_per_speed * weight
@@ -93,16 +111,12 @@ func step(fast: Array[GSVehicleInstance], ids: PackedInt64Array, feet: PackedVec
 	return hit_ids.size()
 
 
-## The indices into [param feet] one vehicle runs over now. A subclass may replace it.
-# native-twin: GSSimVehicleRunOver.step
+## The indices into [param feet] one vehicle runs over now. A subclass may replace it; the stock one is only asked by
+## such a subclass.
 func _sweep(inverse: Transform3D, velocity: Vector3, hull: AABB, middle: Vector3, ids: PackedInt64Array, feet: PackedVector3Array, delta: float) -> PackedInt32Array:
 	if _solver == null:
 		return PackedInt32Array()
-	_reach[0] = min_speed
-	_reach[1] = radius
-	_reach[2] = height
-	_reach[3] = roof
-	return _solver.call(&"step", inverse, velocity, hull, middle, ids, feet, _safe, _now, delta, cooldown, _reach)  # perf-lint: allow dynamic_call one native call a fast vehicle
+	return _solver.sweep(inverse, velocity, hull, middle, ids, feet, _safe, _now, delta)
 
 
 ## Moves the clock the cooldowns run on. Every tick, whether or not anything is moving.

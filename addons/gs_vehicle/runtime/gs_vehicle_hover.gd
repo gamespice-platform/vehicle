@@ -32,9 +32,6 @@ var ground_mask: int = 1
 ## Where the springs push from, in body space. Four corners by default.
 var _mounts: Array[Vector3] = []
 
-## One ray query for every mount and tick; its exclude list is rebuilt only when the body changes.
-var _query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
-var _query_body: RID = RID()
 
 
 func _setup() -> GSResult:
@@ -65,76 +62,16 @@ func _setup() -> GSResult:
 	return GSResult.success(self)
 
 
+## The springs, the thrust, the brakes, the turn and the lateral damper are gs-sim's GSSimVehicleRig.push. Nothing under it
+## means no thrust: a hovercraft that could drive in mid-air is a different vehicle. The turn is scaled by speed, so it
+## cannot spin on the spot as a turret.
 func _drive(command: GSVehicleCommand, delta: float) -> void:
-	var body := vehicle.body()
-
-	if body == null:
+	var rig := _push_rig()
+	if rig == null:
 		return
-
-	var space := body.get_world_3d().direct_space_state  # perf-lint: allow singleton_lookup valid only in this physics step; once per tick, not per ray
-	var transform := body.global_transform
-	var rid := body.get_rid()
-	if rid != _query_body:
-		_query_body = rid
-		_query.exclude = [rid]  # perf-lint: allow alloc only when the body changes
-	_query.collision_mask = ground_mask
-	var grounded := 0
-
-	for mount in _mounts:
-		var from := transform * mount
-		var to := from + Vector3.DOWN * (ride_height * 2.0)
-
-		_query.from = from
-		_query.to = to
-
-		var hit := space.intersect_ray(_query)
-
-		if hit.is_empty():
-			continue
-
-		grounded += 1
-
-		var distance := from.distance_to(hit["position"] as Vector3)
-		var compression := clampf(1.0 - distance / ride_height, 0.0, 1.0)
-
-		# Spring minus damper. Without the damper this is a trampoline: the spring
-		# alone stores every bump and returns it, and the craft climbs its own
-		# oscillation until it is bouncing metres into the air.
-		var at_mount := body.linear_velocity + body.angular_velocity.cross(from - transform.origin)
-		var closing := at_mount.dot(Vector3.UP)
-
-		var force := (
-			compression * tunables.suspension_stiffness * tunables.mass
-			- closing * tunables.damping_compression * tunables.mass
-		)
-
-		body.apply_force(Vector3.UP * maxf(force, 0.0), from - transform.origin)
-
-	if grounded == 0:
-		# Nothing under it. Thrust in mid-air would let a player fly, which is a
-		# different vehicle and should be a different chassis.
-		return
-
-	var forward := -transform.basis.z
-
-	body.apply_central_force(forward * engine_force_for(command.throttle))
-
-	if command.brake > 0.0 or command.handbrake:
-		var braking := tunables.handbrake_force if command.handbrake else tunables.brake_force
-		var along := body.linear_velocity.dot(forward)
-		body.apply_central_force(-forward * signf(along) * braking * maxf(command.brake, 1.0 if command.handbrake else 0.0))
-
-	# Steering is a torque, and it is scaled by speed rather than applied flat: a
-	# hovercraft that could spin on the spot at a standstill is one a player uses as a
-	# turret, and the vehicle stops being a vehicle.
-	var authority := clampf(absf(vehicle.forward_speed()) / maxf(tunables.top_speed, 0.001), 0.1, 1.0)
-	body.apply_torque(Vector3.UP * -steering * tunables.engine_force * authority * 0.5)
-
-	# The lateral damper. Applied along the body's own right, so it removes sliding
-	# without touching how fast the craft is going where it is pointed.
-	var right := transform.basis.x
-	var sideways := body.linear_velocity.dot(right)
-	body.apply_central_force(-right * sideways * lateral_damping * tunables.mass * delta * 60.0)
+	var row := PackedFloat64Array()
+	_add_inputs(command, row)
+	rig.push(row, engine_force_for(command.throttle), vehicle.forward_speed(), 0.0, delta)
 
 
 func _stock_script() -> Script:
@@ -145,8 +82,8 @@ func _make_rig() -> RefCounted:
 	var body := vehicle.body()
 	if body == null:
 		return null
-	var rig: RefCounted = ClassDB.instantiate(GSVehicleBatch.RIG_CLASS)
-	return rig if rig.set_hover(body, tunables, PackedVector3Array(_mounts)) else null
+	var rig := GSNativeHooks.make(GSVehicleBatch.RIG_CLASS, "a hovercraft does not drive")
+	return rig if rig != null and rig.set_hover(body, tunables, PackedVector3Array(_mounts)) else null
 
 
 func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:

@@ -173,15 +173,10 @@ func _refill() -> void:
 			_reloading = true
 
 
-# hot-script: writes node rotations, which only the engine's own call can do; skipped when unchanged.
+## Turns the mounts' nodes to their rows.
 func _pose() -> void:
-	for i in _ids.size():
-		# A Vector2 holds what a rotation can, so an aim that has not moved compares equal.
-		var turn := _rest[i] + Vector2(_rows[i * ROW], _rows[i * ROW + 1])
-		if _yaw_nodes[i] != null and _yaw_nodes[i].rotation.y != turn.x:
-			_yaw_nodes[i].rotation.y = turn.x
-		if _pitch_nodes[i] != null and _pitch_nodes[i].rotation.x != turn.y:
-			_pitch_nodes[i].rotation.x = turn.y
+	if _native != null:
+		_native.mounts_pose(_rows, _rest, _yaw_nodes, _pitch_nodes)
 
 
 ## The muzzle in the world, pointing down its -Z. From the node when the model has one, else from the hull and aim.
