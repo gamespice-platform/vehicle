@@ -46,7 +46,7 @@ const HEALTH_BITS := 7
 ## should be replicating its own roster rather than borrowing this field.
 const OCCUPANCY_BITS := 16
 
-static var _native: Object
+static var _native: Object = GSNativeHooks.make(&"GSSimVehicleNet", "vehicle snapshots are not applied")
 
 
 static func specs() -> Array[Dictionary]:
@@ -93,11 +93,10 @@ static func properties() -> Array[StringName]:
 
 ## Copies a vehicle's state onto a replicating object, in one GameSpice Sim call; nothing
 ## is copied without the library.
+# native-twin: GSSimVehicleNet.pull
 static func pull(vehicle: GSVehicleInstance, into: Object) -> void:
-	var net := native()
-
-	if net != null:
-		net.call(&"pull", vehicle, into)
+	if _native != null:
+		_native.pull(vehicle, into)
 
 
 ## Writes replicated state onto a mirroring node. The client half of [method pull].
@@ -106,19 +105,10 @@ static func pull(vehicle: GSVehicleInstance, into: Object) -> void:
 ## received transform onto something the local machine is simulating is the mistake
 ## three games in this family have shipped. On a client every vehicle is a mirror and it
 ## is always safe; the machine where it is wrong is the server.
+# native-twin: GSSimVehicleNet.apply
 static func apply(node: Node3D, from: Object) -> void:
-	var net := native()
-
-	if net != null:
-		net.call(&"apply", node, from)
-
-
-## [code]GSSimVehicleNet[/code], made once; null without the library.
-static func native() -> Object:
-	if _native == null and ClassDB.class_exists(&"GSSimVehicleNet"):
-		_native = ClassDB.instantiate(&"GSSimVehicleNet")
-
-	return _native
+	if _native != null:
+		_native.apply(node, from)
 
 
 ## A quaternion component, -1..1, as a signed integer of [constant QUAT_BITS] plus sign.

@@ -37,9 +37,7 @@ var _rig: RefCounted = null
 var _rig_tunables: GSVehicleTunables = null
 var _rig_node: Node = null
 ## The rig a chassis with its own hooks writes through, see [method _push_rig].
-var _push: RefCounted = null
-var _push_tunables: GSVehicleTunables = null
-var _push_node: Node = null
+var _push: RefCounted = GSNativeHooks.make(&"GSSimVehiclePush", "a chassis with its own hooks writes no rig")
 
 
 # --- Called by the spawner ----------------------------------------------------
@@ -208,12 +206,9 @@ func native_rig() -> RefCounted:
 
 ## The rig the stock [method _drive] writes the body through when a hook of this chassis is overridden, or null without
 ## GameSpice Sim. Built on first use and again when the body or the tunables are swapped.
+# native-twin: GSSimVehiclePush.rig
 func _push_rig() -> RefCounted:
-	if _push_tunables != tunables or _push_node != vehicle.node:
-		_push_tunables = tunables
-		_push_node = vehicle.node
-		_push = _make_rig()
-	return _push
+	return _push.rig(self, tunables, vehicle.node) if _push != null else null
 
 
 func _overridden() -> bool:

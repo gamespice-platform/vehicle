@@ -56,10 +56,10 @@ func feed(occupied: bool) -> void:
 
 
 ## A shot from [param mount]; empty is the first gun.
+# native-twin: GSSimVehicleAnim.fire
 func fire(mount: StringName = &"") -> void:
 	if _solver != null:
-		# perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-		_solver.call(&"fire", maxi(_guns.find(String(mount)), 0))
+		_solver.fire(maxi(_guns.find(String(mount)), 0))
 
 
 ## The rounds left on [param mount]; a fall is a shot.

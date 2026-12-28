@@ -58,7 +58,7 @@ func _test_net_sync() -> void:
 
 	for degrees in [-30.0, 0.0, 12.5, 32.0]:
 		var back := GSVehicleNetSync.dequantise_steering(
-			int(GSVehicleNetSync.native().call(&"quantise_steering", deg_to_rad(degrees)))
+			int(GSNativeHooks.make(&"GSSimVehicleNet", "steering is not quantised").call(&"quantise_steering", deg_to_rad(degrees)))
 		)
 		_check(
 			absf(rad_to_deg(back) - degrees) < 1.0,

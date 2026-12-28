@@ -174,6 +174,7 @@ func _refill() -> void:
 
 
 ## Turns the mounts' nodes to their rows.
+# native-twin: GSSimVehicleCraft.mounts_pose
 func _pose() -> void:
 	if _native != null:
 		_native.mounts_pose(_rows, _rest, _yaw_nodes, _pitch_nodes)
