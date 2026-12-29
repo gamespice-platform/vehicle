@@ -4,6 +4,14 @@ Vehicles for Godot 4: a catalogue of definitions, handling as layered configurat
 
 GameSpice addon, MIT licensed, built with Claude Code. `examples/vehicle_selftest.tscn` is the headless test. Several games in [Zee's Games](https://zeesgames.com) put players in vehicles with it, on live servers built from GameSpice addons. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/vehicle/issues).
 
+## In game
+
+The vehicles [Fatal Contact](https://github.com/zees-games/game-fatal-contact) defines for this addon. These are model renders, not match footage; in FC they are off by default and not published yet.
+
+| Tank | Utility truck | Strike jet |
+| --- | --- | --- |
+| ![Tank](https://raw.githubusercontent.com/zees-games/fc-vehicles/main/docs/img/tank.webp) | ![Utility truck](https://raw.githubusercontent.com/zees-games/fc-vehicles/main/docs/img/humvee.webp) | ![Strike jet](https://raw.githubusercontent.com/zees-games/fc-vehicles/main/docs/img/jet.webp) |
+
 ## What it does
 
 | Feature | State |
