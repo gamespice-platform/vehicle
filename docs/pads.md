@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Vehicle spawn pads
 
 `addons/gs_vehicle/runtime/gs_vehicle_pads.gd` keeps a map's pads filled. A map's pads are `<world>.pads.json` beside its world document (or `vehicle_pads` in the world document), read by `read_world()` and written by GameSpice Game's map editor (Vehicles tab).

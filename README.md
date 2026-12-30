@@ -117,6 +117,7 @@ Import the project once, then run `examples/vehicle_selftest.tscn` headless with
 - [`docs/driving.md`](docs/driving.md): Driving: chassis, handling, the bot driver, and the network.
 - [`docs/handover.md`](docs/handover.md): The handover, the spawner, and a vehicle's lifetime.
 - [`docs/history.md`](docs/history.md): History.
+- [`docs/pads.md`](docs/pads.md): addons/gs_vehicle/runtime/gs_vehicle_pads.gd keeps a map's pads filled.
 
 ## Used by
 
