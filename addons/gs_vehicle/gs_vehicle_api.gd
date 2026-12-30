@@ -50,5 +50,6 @@ extends RefCounted
 #     GSSimVehiclePads, GSSimVehicleWreckClock); GSVehicleBatch.make_fleet.
 # 21: the spawner's tick and the pads' look are GameSpice Sim's alone (API 377); a pads script has no _wanted or
 #     _step_strays to override.
-const LEVEL := 21
+# 22: GSVehicleCrew.think and GSVehicleCamera.view are GameSpice Sim's alone (API 396); crew/gs_vehicle_pilot.gd is gone.
+const LEVEL := 22
 const OLDEST := 1

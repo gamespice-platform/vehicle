@@ -16,7 +16,6 @@ addons/gs_vehicle/core/gs_vehicle_command.gd::to_array::unported_gdscript	2
 addons/gs_vehicle/core/gs_vehicle_instance.gd::distance_to::unported_gdscript	5
 addons/gs_vehicle/core/gs_vehicle_instance.gd::hull::unported_gdscript	6
 addons/gs_vehicle/core/gs_vehicle_instance.gd::hull_centre::unported_gdscript	1
-addons/gs_vehicle/crew/gs_vehicle_crew.gd::_state::unported_gdscript	3
 addons/gs_vehicle/runtime/gs_vehicle_chassis.gd::_body_box::unported_gdscript	1
 addons/gs_vehicle/runtime/gs_vehicle_chassis.gd::_body_extent::unported_gdscript	1
 addons/gs_vehicle/runtime/gs_vehicle_chassis.gd::box_of::unported_gdscript	29

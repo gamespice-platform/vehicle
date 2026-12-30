@@ -3,7 +3,6 @@ extends RefCounted
 ## Bot pilots: aircraft flown by the crew at a wall and into a gun run.
 
 const TICK := 1.0 / 60.0
-const Pilot := preload("res://addons/gs_vehicle/crew/gs_vehicle_pilot.gd")
 const Crew := preload("res://addons/gs_vehicle/crew/gs_vehicle_crew.gd")
 const CraftTests := preload("vehicle_selftest_craft.gd")
 ## Physics runs this many times faster than the clock, at the same length of tick.
