@@ -48,5 +48,7 @@ extends RefCounted
 # 19: crew/gs_vehicle_pilot.gd (GSVehicleCrew's bot pilots look where they fly).
 # 20: the spawner's commands, the pads' look and a wreck's clock run on gs-sim where it is in (GSSimVehicleFleet,
 #     GSSimVehiclePads, GSSimVehicleWreckClock); GSVehicleBatch.make_fleet.
-const LEVEL := 20
+# 21: the spawner's tick and the pads' look are GameSpice Sim's alone (API 377); a pads script has no _wanted or
+#     _step_strays to override.
+const LEVEL := 21
 const OLDEST := 1

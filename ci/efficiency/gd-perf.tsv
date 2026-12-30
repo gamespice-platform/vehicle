@@ -21,17 +21,13 @@ addons/gs_vehicle/core/gs_vehicle_seat.gd::<members>::untyped_array	1
 addons/gs_vehicle/core/gs_vehicle_seat.gd::describe::untyped_array	1
 addons/gs_vehicle/core/gs_vehicle_seat.gd::from_dictionary::untyped_array	1
 addons/gs_vehicle/core/gs_vehicle_seat.gd::to_dictionary::untyped_array	2
-addons/gs_vehicle/net/gs_vehicle_net_sync.gd::apply::dynamic_call	4
-addons/gs_vehicle/net/gs_vehicle_net_sync.gd::pull::dynamic_call	8
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::<members>::untyped_array	1
-addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::_drive_wheels::emit_in_loop	2
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::_lose_part::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::_set_wheel::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::_throw_wheel::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::apply_state::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_breakage.gd::describe::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_chassis.gd::describe::untyped_array	1
-addons/gs_vehicle/runtime/gs_vehicle_debris.gd::<members>::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_debris.gd::describe::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_driver.gd::describe::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_hover.gd::describe::untyped_array	1
@@ -44,7 +40,6 @@ addons/gs_vehicle/runtime/gs_vehicle_spawner.gd::_evacuate::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_spawner.gd::clear_all::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_spawner.gd::clear_owner::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_spawner.gd::describe::untyped_array	1
-addons/gs_vehicle/runtime/gs_vehicle_spawner.gd::tick::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_wheeled.gd::<members>::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_wheeled.gd::describe::untyped_array	1
 addons/gs_vehicle/runtime/gs_vehicle_wreck.gd::_on_broke::untyped_array	1

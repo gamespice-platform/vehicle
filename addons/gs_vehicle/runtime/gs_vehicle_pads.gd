@@ -48,8 +48,6 @@ const HOLD_SEC := 10.0
 ## Before the instance id in the pad id of one of [method strays].
 const STRAY_PREFIX := "stray:"
 const NATIVE_CLASS := &"GSSimVehiclePads"
-## Overrides that keep the look at the pads in script.
-const HOOKS: PackedStringArray = ["_wanted", "_vehicle", "_step_strays"]
 
 var spawner: GSVehicleSpawner = null
 
@@ -89,9 +87,8 @@ var _native: RefCounted = null
 
 func _init() -> void:
 	rng.randomize()
-	var stock: Script = load("res://addons/gs_vehicle/runtime/gs_vehicle_pads.gd")
-	if ClassDB.class_exists(NATIVE_CLASS) and not GSNativeHooks.overridden(self, stock, HOOKS, "vehicle pads"):
-		_native = ClassDB.instantiate(NATIVE_CLASS) as RefCounted
+	_native = GSNativeHooks.make(NATIVE_CLASS, "vehicle pads stay as they are")
+	if _native != null:
 		var _set: Variant = _native.call(&"configure", HOLD_SEC, AWAY, ABANDON_SEC)
 
 
@@ -249,36 +246,6 @@ func _pick(pad: Dictionary) -> String:
 	return pool[rng.randi_range(0, pool.size() - 1)]
 
 
-## Whether the player count has [param state]'s pad on, [param delta] seconds after the last look.
-# hot-script: a few map pads looked at twice a second, never per tick
-func _wanted(state: Dictionary, delta: float) -> bool:
-	var pad: Dictionary = state["pad"]
-	var low: int = pad["min_players"]
-	var high: int = pad["max_players"]
-
-	if (low <= 0 and high <= 0) or not players_fn.is_valid():
-		return true
-
-	var count := int(players_fn.call())
-	var fits := count >= low and (high <= 0 or count <= high)
-
-	if state["on"] == null:
-		# Nobody in yet: the first to join decides it at once, not after the hold.
-		if count <= 0:
-			return low <= 0
-		state["on"] = fits
-		state["turn"] = 0.0
-	elif fits == state["on"]:
-		state["turn"] = 0.0
-	else:
-		state["turn"] = float(state["turn"]) + delta
-		if state["turn"] >= HOLD_SEC:
-			state["on"] = fits
-			state["turn"] = 0.0
-
-	return state["on"]
-
-
 ## The vehicle pad [param pad_id] has out (or the one of [method strays] by that id), or null.
 func vehicle_of(pad_id: String) -> GSVehicleInstance:
 	if _pads.has(pad_id):
@@ -314,70 +281,19 @@ func _side(pad: Dictionary) -> String:
 ## One look at every pad, [param delta] seconds after the last. The timer calls it.
 # hot-script: a few map pads looked at twice a second or on an event, never per tick
 func step(delta: float) -> void:
-	if not enabled or spawner == null or not spawner.authoritative:
+	if not enabled or _native == null or spawner == null or not spawner.authoritative:
 		return
 
-	if _native != null:
-		for id: int in _native.strays(_strays, spawner._vehicles, delta) as PackedInt64Array:
-			spawner.remove(id)
-		if _strays.is_empty() and _pads.is_empty():
-			_refresh()
-		var states: Array = _pads.values()
-		var players := int(players_fn.call()) if players_fn.is_valid() else -1
-		var acts: PackedByteArray = _native.step(states, spawner._vehicles, players, delta)
-		for i in acts.size():
-			if acts[i] != 0:
-				_on_look(acts[i], states[i])
-		return
-
-	_step_strays(delta)
-
-	for state: Dictionary in _pads.values():
-		var pad: Dictionary = state["pad"]
-
-		if not pad["enabled"]:
-			continue
-
-		var wanted := _wanted(state, delta)
-
-		if state["vehicle"] == 0:
-			state["wait"] = float(state["wait"]) - delta
-			if wanted and state["wait"] <= 0.0 and _is_clear(pad):
-				_fill(state)
-			continue
-
-		var vehicle := _vehicle(state)
-
-		if vehicle == null or not vehicle.is_alive():
-			# Its body was freed behind the spawner's back.
-			var gone: int = state["vehicle"]
-			_emptied(state)
-			spawner.remove(gone)
-			continue
-
-		var home: bool = vehicle.position().distance_to(pad["pos"]) <= AWAY and not vehicle.is_inverted()
-
-		# Fewer (or more) players than the pad is for: an empty one on the pad goes now, one
-		# left elsewhere after its usual time, one somebody is in stays theirs.
-		if not wanted and vehicle.is_empty() and home:
-			_let_go(state)
-			state["wait"] = 0.0
-			continue
-
-		var limit: float = pad["abandon_sec"]
-		if limit <= 0.0 and not wanted:
-			limit = ABANDON_SEC
-
-		if limit <= 0.0 or not vehicle.is_empty() or home:
-			state["away"] = 0.0
-			continue
-
-		state["away"] = float(state["away"]) + delta
-
-		if state["away"] >= limit:
-			_let_go(state)
-			# Refilled at the next look, once the old body has left the space.
-			state["wait"] = 0.0
+	for id: int in _native.strays(_strays, spawner._vehicles, delta) as PackedInt64Array:
+		spawner.remove(id)
+	if _strays.is_empty() and _pads.is_empty():
+		_refresh()
+	var states: Array = _pads.values()
+	var players := int(players_fn.call()) if players_fn.is_valid() else -1
+	var acts: PackedByteArray = _native.step(states, spawner._vehicles, players, delta)
+	for i in acts.size():
+		if acts[i] != 0:
+			_on_look(acts[i], states[i])
 
 
 ## A pad the native look has something to do for: 1 fill it once clear, 2 its vehicle is gone, 3 let its vehicle go.
@@ -394,27 +310,6 @@ func _on_look(act: int, state: Dictionary) -> void:
 		3:
 			_let_go(state)
 			state["wait"] = 0.0
-
-
-## Vehicles let go with somebody in them: removed once they have stood empty.
-# hot-script: a few map pads looked at twice a second or on an event, never per tick
-func _step_strays(delta: float) -> void:
-	for id: int in _strays.keys():
-		var stray: Dictionary = _strays[id]
-		var vehicle := spawner.get_vehicle(id)
-
-		if vehicle == null:
-			_strays.erase(id)
-		elif not vehicle.is_empty():
-			stray["away"] = 0.0
-		else:
-			stray["away"] = float(stray["away"]) + delta
-			if stray["away"] >= stray["limit"]:
-				_strays.erase(id)
-				spawner.remove(id)
-
-	if _strays.is_empty() and _pads.is_empty():
-		_refresh()
 
 
 ## Whether no player and no vehicle is standing where [param pad] puts its vehicle. Physics step only.

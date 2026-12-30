@@ -125,37 +125,8 @@ func _ready() -> void:
 ## spawner and GameSpice Match are — so handling does not change with the frame rate and a
 ## headless suite can drive a thousand ticks in no time at all.
 func tick(delta: float) -> void:
-	if not authoritative:
-		return
-
-	_now += delta
-	_stepping = true
-	_run_deferred()
-
-	# A copy, because a chassis may destroy its own vehicle — running out of fuel, or
-	# an explosion — and removing from the dictionary being iterated skips every other
-	# one.
-	var ids: Array = _vehicles.keys()
-
-	# The stock ones in one native call; it answers with the ones that are the script's.
-	if _fleet != null and _batch.is_native():
-		ids = _fleet.tick(_vehicles, delta)
-
-	for id: int in ids:
-		var found: Variant = _vehicles.get(id)
-
-		if not (found is GSVehicleInstance):
-			continue
-
-		var vehicle: GSVehicleInstance = found
-
-		if not vehicle.is_alive() or vehicle.chassis == null:
-			continue
-
-		_batch.drive(vehicle.chassis as GSVehicleChassis, _command_for(vehicle, delta), delta)
-
-	_batch.flush(delta)
-	_stepping = false
+	if _clock != null:
+		_clock.run(self, delta)
 
 
 ## The command [param vehicle] is driven by this tick; null for nobody's.
@@ -564,6 +535,7 @@ var _stepping := false
 
 var _batch := GSVehicleBatch.new()
 var _fleet: RefCounted = null
+static var _clock: Object = GSNativeHooks.make(&"GSSimVehicleFleet", "vehicles do not drive")
 var _parked := GSVehicleCommand.make(0.0, 0.0, 1.0)
 
 ## Exits, destructions and removals that arrived between ticks, in arrival order.
