@@ -51,5 +51,6 @@ extends RefCounted
 # 21: the spawner's tick and the pads' look are GameSpice Sim's alone (API 377); a pads script has no _wanted or
 #     _step_strays to override.
 # 22: GSVehicleCrew.think and GSVehicleCamera.view are GameSpice Sim's alone (API 396); crew/gs_vehicle_pilot.gd is gone.
-const LEVEL := 22
+# 23: needs GameSpice Sim API 409: the animator and GSVehicleDebris have no _process; a GameSpice Sim child node runs them.
+const LEVEL := 23
 const OLDEST := 1

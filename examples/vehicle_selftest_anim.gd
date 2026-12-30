@@ -98,21 +98,32 @@ func _wake() -> void:
 	await t.get_tree().process_frame
 
 
+## Stops the animator's own ticks, so the check runs them.
+func _hold(animator: Node) -> void:
+	for child: Node in animator.get_children(true):
+		child.set_process(false)
+		child.set_physics_process(false)
+
+
+func _run(animator: Node) -> void:
+	var solver: Object = animator.get("_solver")
+	if solver != null:
+		solver.call(&"feel", TICK, false)
+		solver.call(&"frame", animator, TICK)
+
+
 ## A vehicle nobody feeds: parked while still, occupied while it moves.
 func _park(def: Def) -> void:
 	var body := Node3D.new()
 	t._world.add_child(body)
 	var animator: Node = Animator.attach(body, def, true)
-	animator.set_process(false)
-	animator.set_physics_process(false)
+	_hold(animator)
 	for i: int in 30:
-		animator._physics_process(TICK)
-		animator._process(TICK)
+		_run(animator)
 	t._check(int(animator.get("_flags")) & 6 == 6, "an unfed still vehicle is parked", str(animator.get("_flags")))
 	for i: int in 90:
 		body.position.z -= 8.0 * TICK
-		animator._physics_process(TICK)
-		animator._process(TICK)
+		_run(animator)
 	t._check(int(animator.get("_flags")) & 6 == 0, "an unfed moving vehicle is not", str(animator.get("_flags")))
 	body.queue_free()
 	await t.get_tree().process_frame
@@ -127,8 +138,7 @@ func _drive(def: Def) -> Array:
 		body.add_child(child)
 	t._world.add_child(body)
 	var animator: Node = Animator.attach(body, def, true)
-	animator.set_process(false)
-	animator.set_physics_process(false)
+	_hold(animator)
 	var yaw := 0.0
 	var at := Vector3(0, 1, 0)
 	for i: int in 120:
@@ -137,8 +147,7 @@ func _drive(def: Def) -> Array:
 		body.global_transform = Transform3D(Basis(Vector3.UP, yaw), at)
 		if i == 115:
 			animator.fire()
-		animator._physics_process(TICK)
-		animator._process(TICK)
+		_run(animator)
 	var wheel: Transform3D = (body.get_node("Wheel") as Node3D).transform
 	var barrel: Transform3D = (body.get_node("Barrel") as Node3D).transform
 	var kernel: Object = animator.get("_solver")

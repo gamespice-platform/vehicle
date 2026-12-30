@@ -3,7 +3,7 @@ extends Node
 ## Animates one drawn vehicle from its definition's [code]meta.anim[/code] and the node's motion, so a replicated
 ## mirror animates like a simulated body. Client only. The keys are in [code]docs/driving.md[/code].
 
-# hot-script: one call a frame; the arithmetic and node writes are GSSimVehicleAnim
+# The physics tick and the drawn frame are a GameSpice Sim child node's; it calls _play when a clip flag flips.
 
 const NATIVE_CLASS := &"GSSimVehicleAnim"
 const SOURCES: PackedStringArray = [
@@ -18,7 +18,6 @@ var _solver: Object = null
 var _fed := false
 var _occupied := false
 var _flags := -1
-var _rigid: RigidBody3D = null
 ## One AnimationPlayer a clip group, so the canopy does not cut the gear short.
 var _players: Array[AnimationPlayer] = []
 var _player_bits := PackedInt32Array()
@@ -51,8 +50,12 @@ static func attach(vehicle_node: Node3D, def: Object, headless_too: bool = false
 ## Whether anyone is aboard. Never fed, the vehicle counts as parked whenever it is still.
 ## A game that feeds knows better: an idling vehicle keeps its stand up and its canopy shut.
 func feed(occupied: bool) -> void:
+	if _fed and occupied == _occupied:
+		return
 	_fed = true
 	_occupied = occupied
+	if _solver != null:
+		_solver.feed(occupied)
 
 
 ## A shot from [param mount]; empty is the first gun.
@@ -85,30 +88,9 @@ func crew(occupants: Dictionary) -> void:
 	_crew_seen = true
 
 
-## Where the vehicle is over the world is asked from the physics tick alone.
-# hot-script: one GSSimVehicleAnim.feel call; the queries are native
-func _physics_process(delta: float) -> void:
-	if _solver != null:
-		# perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-		_solver.call(&"feel", delta, not _players.is_empty())
-
-
-# hot-script: reads the transform and makes one GSSimVehicleAnim.step_felt call
-func _process(delta: float) -> void:
-	if _solver == null or not _body.is_visible_in_tree():
-		return
-	var occupied := int(_occupied) if _fed else -1
-	var frozen := _rigid == null or _rigid.freeze
-	# perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-	var flags: int = _solver.call(&"step_felt", delta, _body.global_transform, occupied, frozen)
-	if flags != _flags:
-		_play(flags)
-
-
 func _ready() -> void:
-	if not _build():
-		set_physics_process(false)
-		set_process(false)
+	if _build() and _solver != null:
+		add_child(_solver.ticker(self, not _players.is_empty()), false, Node.INTERNAL_MODE_BACK)
 
 
 func _build() -> bool:
@@ -117,7 +99,6 @@ func _build() -> bool:
 	var anim: Dictionary = meta.get("anim", {})
 	if _body == null or anim.is_empty():
 		return false
-	_rigid = _body as RigidBody3D
 	var wheels: Array = []
 	var radius := PackedFloat32Array()
 	var travel := PackedFloat32Array()
@@ -172,9 +153,11 @@ func _build() -> bool:
 	])
 	if ClassDB.class_exists(NATIVE_CLASS):
 		var kernel: Object = ClassDB.instantiate(NATIVE_CLASS)
-		if kernel.has_method(&"step_felt") and bool(kernel.call(&"setup", params, ops, targets)) \
+		if kernel.has_method(&"ticker") and bool(kernel.call(&"setup", params, ops, targets)) \
 				and bool(kernel.call(&"rig_ground", _body, ray, wheels, radius, travel)):
 			_solver = kernel
+			if _fed:
+				_solver.feed(_occupied)
 	# Without GameSpice Sim the clips, doors and wake still play; no part is posed.
 	return true
 

@@ -41,6 +41,11 @@ var _pieces: Object = ClassDB.instantiate(PIECES_CLASS) if ClassDB.class_exists(
 var thrown_count: int = 0
 
 
+func _ready() -> void:
+	if _pieces != null:
+		add_child(_pieces.ticker(self), false, Node.INTERNAL_MODE_BACK)
+
+
 ## Takes [param node] (drawn, anywhere in the tree) into the world as a loose piece where it is
 ## now, moving at [param velocity] and turning at [param spin]. Its box is the meshes under it.
 ## Returns the body, or null when the node was not drawn.
@@ -152,12 +157,6 @@ func live_count() -> int:
 func clear() -> void:
 	if _pieces != null:
 		_pieces.call(&"clear")  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
-
-
-# native-twin: GSSimVehicleDebris.step
-func _process(delta: float) -> void:
-	if _pieces != null:
-		_pieces.call(&"step", delta, lifetime, fade_seconds)  # perf-lint: allow dynamic_call one native call a frame for every piece
 
 
 func _body(mass: float, velocity: Vector3, spin: Vector3) -> RigidBody3D:
