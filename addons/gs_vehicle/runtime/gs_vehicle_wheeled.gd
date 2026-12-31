@@ -143,16 +143,7 @@ func wheel_grip(wheel: VehicleWheel3D) -> float:
 ## The rear wheels' grip with the handbrake held or not
 ## ([member GSVehicleTunables.handbrake_grip_fraction]).
 func _set_rear_grip(held: bool) -> void:
-	if held == _rear_grip_held:
-		return
-
-	_rear_grip_held = held
-	var grip := tunables.friction_slip * tunables.rear_grip_fraction
-	if held:
-		grip *= tunables.handbrake_grip_fraction
-
-	for wheel in _handbrake_wheels:
-		wheel.wheel_friction_slip = grip * float(_wheel_grip.get(wheel, 1.0))
+	GSSimVehicleRig.rear_grip(self, held)
 
 
 # hot-script: a constant per chassis class
