@@ -327,11 +327,9 @@ func _test_step() -> void:
 	for kind: String in ["tracked", "bike", "boat", "jet", "heli"]:
 		var numbers := {"water_level": 0.0} if kind == "boat" else {}
 		var vehicle := _make(kind, Vector3(5000 if kind == "boat" else 3985, 0.6, 60), tuning, numbers)
-		var stepped: bool = vehicle.chassis.get("_stepper") != null
 		await _drive(vehicle, GSVehicleCommand.make(0.8, 0.3, 0.0), 90)
-		t._check(stepped or not ClassDB.class_exists(Craft.NATIVE_CLASS), "a %s's tick runs in Rust when that is loaded" % kind)
-		var has_tick := ClassDB.class_has_method(Craft.NATIVE_CLASS, &"tick") if ClassDB.class_exists(Craft.NATIVE_CLASS) else false
-		t._check(vehicle.chassis.get("_whole") == has_tick, "as one call", str(vehicle.chassis.get("_whole")))
+		var state: PackedFloat64Array = vehicle.chassis.get("_state")
+		t._check(vehicle.chassis.is_native() and state.size() == 4, "a %s's tick runs in Rust" % kind, str(state))
 		_spawner.remove(vehicle.instance_id)
 		await t.get_tree().physics_frame
 	await _step_overrides()
@@ -348,7 +346,7 @@ func _step_overrides() -> void:
 	_spawner.catalogue.add(def)
 	var own := _spawner.spawn(def.id, Vector3(3985, 0.6, 60))
 	await _drive(own, GSVehicleCommand.make(1.0, 0.0, 0.0), 10)
-	t._check(int(own.chassis.get("solved")) == 10 and own.chassis.get("_stepper") == null, "a game's own solve runs with GameSpice Sim on")
+	t._check(int(own.chassis.get("solved")) == 10, "a game's own solve runs with GameSpice Sim on")
 	_spawner.remove(own.instance_id)
 
 	def = GSVehicleDef.make(&"craft_params_override", t.SKIFF)
@@ -359,7 +357,7 @@ func _step_overrides() -> void:
 	_spawner.catalogue.add(def)
 	own = _spawner.spawn(def.id, Vector3(3985, 0.6, 60))
 	await _drive(own, GSVehicleCommand.make(1.0, 0.0, 0.0), 10)
-	t._check(int(own.chassis.get("asked")) == 10 and own.chassis.get("_whole") == false, "and its own numbers are asked every tick")
+	t._check(int(own.chassis.get("asked")) == 10, "and its own numbers are asked every tick")
 	var body := own.body()
 	var before := body.inertia
 	body.mass *= 2.0

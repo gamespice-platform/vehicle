@@ -66,12 +66,7 @@ func _setup() -> GSResult:
 ## means no thrust: a hovercraft that could drive in mid-air is a different vehicle. The turn is scaled by speed, so it
 ## cannot spin on the spot as a turret.
 func _drive(command: GSVehicleCommand, delta: float) -> void:
-	var rig := _push_rig()
-	if rig == null:
-		return
-	var row := PackedFloat64Array()
-	_add_inputs(command, row)
-	rig.push(row, engine_force_for(command.throttle), vehicle.forward_speed(), 0.0, delta)
+	GSSimVehiclePush.push(self, command, delta)
 
 
 func _stock_script() -> Script:
@@ -84,17 +79,6 @@ func _make_rig() -> RefCounted:
 		return null
 	var rig := GSNativeHooks.make(GSVehicleBatch.RIG_CLASS, "a hovercraft does not drive")
 	return rig if rig != null and rig.set_hover(body, tunables, PackedVector3Array(_mounts)) else null
-
-
-func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
-	var _a := to.append(command.throttle)
-	var _b := to.append(command.steer)
-	var _c := to.append(command.brake)
-	var _d := to.append(1.0 if command.handbrake else 0.0)
-	var _e := to.append(steering)
-	var _f := to.append(ride_height)
-	var _g := to.append(lateral_damping)
-	var _h := to.append(float(ground_mask))
 
 
 func describe() -> Dictionary:

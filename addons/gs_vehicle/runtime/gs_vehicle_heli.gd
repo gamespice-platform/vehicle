@@ -2,7 +2,7 @@ extends "res://addons/gs_vehicle/runtime/gs_vehicle_craft.gd"
 
 ## A helicopter: a rotor that spools up with a pilot aboard, the collective on the throttle, the cyclic on pitch and
 ## roll, the pedals on yaw, four sprung points under two skids, and crash damage. [member GSVehicleTunables.engine_force]
-## caps the rotor's thrust (0: no cap).
+## caps the rotor's thrust (0: no cap). With nobody at the controls the rotor runs down and it comes down with it.
 
 ## Extra thrust at full collective up, as a share of the weight, and the share given up at full down.
 var climb: float = 0.45
@@ -29,15 +29,6 @@ func _init() -> void:
 	crash_damage = 25.0
 
 
-## Nobody at the controls: the engine stops, the rotor runs down and it comes down with it.
-func drive(command: GSVehicleCommand, delta: float) -> void:
-	_crew_on = 0.0 if command == null else 1.0
-	if command == null:
-		command = GSVehicleCommand.new()
-		command.throttle = -1.0
-	super.drive(command, delta)
-
-
 ## Rotor speed, 0..1.
 func rotor() -> float:
 	return _state[0]
@@ -56,19 +47,3 @@ func _layout() -> void:
 	var z := _extent.z * 0.3
 	_mounts = PackedVector3Array([Vector3(-x, 0.0, -z), Vector3(x, 0.0, -z), Vector3(-x, 0.0, z), Vector3(x, 0.0, z)])
 	_sides = PackedFloat64Array([-1.0, 1.0, -1.0, 1.0])
-
-
-func _ray_length() -> float:
-	return _extent.y + tunables.suspension_travel
-
-
-func _params(_command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
-	return PackedFloat64Array([
-		_state[0], tunables.engine_force, _crew_on, spool_up, spool_down, climb, sink, heave_damping, forward_drag,
-		_ray_length(), tunables.suspension_travel * 0.5, deg_to_rad(pitch_rate_deg), deg_to_rad(roll_rate_deg),
-		deg_to_rad(yaw_rate_deg), deg_to_rad(max_tilt_deg), stability,
-	])
-
-
-func _solve(input: PackedFloat64Array) -> PackedFloat64Array:
-	return _native.heli(input) if is_native() else PackedFloat64Array()  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed

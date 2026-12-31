@@ -34,30 +34,3 @@ func _layout() -> void:
 		for x: float in [-0.85, 0.0, 0.85]:
 			_mounts.append(Vector3(x * _extent.x, -_extent.y, z))
 			_sides.append(1.0 if i == 4 else 0.0)
-
-
-func _rows(body: RigidBody3D, _at: Transform3D) -> PackedFloat64Array:
-	if _native == null:
-		var none := PackedFloat64Array()
-		none.resize(_mounts.size() * Physics.ROW)
-		return none
-	return _native.water(body, _mounts, _sides, water_height if water_height.is_valid() else _flat)
-
-
-func _flat(_x: float, _z: float) -> float:
-	return water_level
-
-
-func _water() -> Variant:
-	return water_height if water_height.is_valid() else water_level
-
-
-func _params(command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
-	return PackedFloat64Array([
-		engine_force_for(command.throttle), draft, side_damping, drag_along, steering, rudder, heave_damping, _extent.z,
-		_state[0],
-	])
-
-
-func _solve(input: PackedFloat64Array) -> PackedFloat64Array:
-	return _native.boat(input) if is_native() else PackedFloat64Array()  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed

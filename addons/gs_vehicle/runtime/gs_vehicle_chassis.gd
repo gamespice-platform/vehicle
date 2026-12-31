@@ -36,7 +36,7 @@ const VEHICLE_HOOKS: PackedStringArray = ["forward_speed", "velocity", "body", "
 var _rig: RefCounted = null
 var _rig_tunables: GSVehicleTunables = null
 var _rig_node: Node = null
-## The rig a chassis with its own hooks writes through, see [method _push_rig].
+## The rig a chassis with its own hooks writes through, which [code]GSSimVehiclePush[/code] keeps.
 var _push: RefCounted = GSNativeHooks.make(&"GSSimVehiclePush", "a chassis with its own hooks writes no rig")
 
 
@@ -138,16 +138,15 @@ static func box_of(body: RigidBody3D) -> AABB:
 	return AABB(-Vector3.ONE, Vector3.ONE * 2.0)
 
 
-## One simulated tick of driving.
+## The command a hook is handed when nobody gave one.
+func _blank_command() -> GSVehicleCommand:
+	return GSVehicleCommand.new()
+
+
+## One simulated tick of driving: the command cleaned, [method _advance_steering], then [method _drive]. Rust, except
+## for the hooks a game overrides.
 func drive(command: GSVehicleCommand, delta: float) -> void:
-	if vehicle == null or not vehicle.is_alive() or tunables == null:
-		return
-
-	var cmd := command if command != null else GSVehicleCommand.new()
-	cmd.sanitise()
-
-	_advance_steering(cmd.steer, delta)
-	_drive(cmd, delta)
+	GSSimVehiclePush.drive(self, command, delta)
 
 
 ## Moves the steering toward what was asked for, at the tunables' rate.
@@ -156,22 +155,7 @@ func drive(command: GSVehicleCommand, delta: float) -> void:
 ## property of driving rather than of a wheel: a hovercraft that steered at full
 ## authority at 30 m/s is as unmanageable as a car that did.
 func _advance_steering(wanted: float, delta: float) -> void:
-	var limit := tunables.steering_limit_at(vehicle.forward_speed())
-	var target := wanted * limit
-
-	if absf(wanted) < 0.01:
-		# Returning to centre is its own rate and is usually faster than steering into
-		# a corner: a vehicle whose wheels crept back to centre understeers out of every
-		# corner exit and reads as having no self-centring at all.
-		steering = move_toward(steering, 0.0, tunables.steering_return() * delta)
-		return
-
-	steering = move_toward(steering, target, tunables.steering_rate() * delta)
-
-	# Clamped after the move as well as before it, because the limit SHRINKS as the
-	# vehicle speeds up: a wheel already at full lock when the throttle goes down would
-	# otherwise stay there, above the limit for that speed, until the driver let go.
-	steering = clampf(steering, -limit, limit)
+	GSSimVehiclePush.steer(self, wanted, delta)
 
 
 # --- Subclass interface -------------------------------------------------------
@@ -204,13 +188,6 @@ func native_rig() -> RefCounted:
 	return _rig
 
 
-## The rig the stock [method _drive] writes the body through when a hook of this chassis is overridden, or null without
-## GameSpice Sim. Built on first use and again when the body or the tunables are swapped.
-# native-twin: GSSimVehiclePush.rig
-func _push_rig() -> RefCounted:
-	return _push.rig(self, tunables, vehicle.node) if _push != null else null
-
-
 func _overridden() -> bool:
 	var system := "vehicle drive"
 	return (
@@ -230,18 +207,6 @@ func _make_rig() -> RefCounted:
 	return null
 
 
-## Appends the eight numbers GSSimVehicles.drive reads for this vehicle.
-func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
-	var _a := to.append(command.throttle)
-	var _b := to.append(command.steer)
-	var _c := to.append(command.brake)
-	var _d := to.append(1.0 if command.handbrake else 0.0)
-	var _e := to.append(steering)
-	var _f := to.append(0.0)
-	var _g := to.append(0.0)
-	var _h := to.append(0.0)
-
-
 # --- Helpers ------------------------------------------------------------------
 
 ## The engine force a throttle of [param throttle] is worth right now.
@@ -252,21 +217,7 @@ func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
 ## `speed()` would refuse to accelerate out of a slide, which is exactly when a driver
 ## needs it.
 func engine_force_for(throttle: float) -> float:
-	var forward := vehicle.forward_speed()
-
-	if throttle > 0.0:
-		if forward >= tunables.top_speed:
-			return 0.0
-
-		return tunables.engine_force * throttle
-
-	if throttle < 0.0:
-		if -forward >= tunables.top_speed * tunables.reverse_fraction:
-			return 0.0
-
-		return tunables.engine_force * tunables.reverse_fraction * throttle
-
-	return 0.0
+	return GSSimVehiclePush.engine(self, throttle)
 
 
 func describe() -> Dictionary:

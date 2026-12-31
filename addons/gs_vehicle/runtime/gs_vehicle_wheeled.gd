@@ -151,56 +151,9 @@ func parks_on_brake() -> bool:
 	return true
 
 
+## The wheels, in Godot's own signs and impulses: gs-sim's [code]vehicle/chassis.rs[/code] says why.
 func _drive(command: GSVehicleCommand, delta: float) -> void:
-	# gs-sim's GSSimVehicleRig.push writes the wheels. What it has to know about them:
-	#
-	# BOTH SIGNS ARE FLIPPED, and neither is a guess. Measured on 4.7.2 and confirmed
-	# against Godot's own source (`scene/3d/physics/vehicle_body_3d.cpp`):
-	#
-	# - `rollingFriction = -m_engineForce * step`, applied along
-	#   `m_forwardWS = surfaceNormal.cross(axle)`. With a level surface and the wheel's
-	#   local +X as its axle that is `Y × X = -Z`, so a POSITIVE `engine_force` drives
-	#   the body along **+Z** — the opposite of `Node3D`'s forward, of `look_at`, and of
-	#   every other convention in this family. A car built the obvious way drives
-	#   backwards while every number about it reads correctly.
-	# - `Basis(up, m_steering)` rotates about +Y, so a POSITIVE `steering` turns
-	#   **left**. Measured: `steering = +0.5` yaws -5.4 degrees over 150 ticks.
-	#
-	# `GSVehicleCommand` says forward is -Z and +1 steers right, because that is what
-	# the rest of this family says. The translation belongs here, once, rather than in
-	# every game that ever spawns a car.
-	#
-	# The engine force is divided across the driven wheels, because Godot's `set_engine_force` writes the
-	# SAME figure onto every wheel marked for traction — so a four-wheel-drive scene
-	# given the whole number accelerates twice as hard as a rear-wheel-drive one from
-	# the same tunables, and the operator who tuned it on one car finds the other
-	# undriveable.
-	#
-	# THE BRAKES ARE FORCES, AND GODOT TAKES AN IMPULSE. A wheel's `brake` is Bullet's
-	# `maxImpulse` for the rolling friction at the contact, in newton-seconds, applied once
-	# per physics step (`_update_friction` in the same source; the engine force, by
-	# contrast, is multiplied by the step there). Handed newtons, every wheel could cancel
-	# 1500 N·s of motion sixty times a second: a stock car stopped from 50 km/h in 5.5 m,
-	# and a loaded delivery truck in 0.7 m, both limited only by tyre grip. Times the
-	# step, `brake_force` is newtons again, a heavier vehicle stops later, and the distance
-	# does not change with the tick rate.
-	#
-	# Divided across EVERY wheel, because the foot brake acts on all four. Braking is a
-	# magnitude and has no sign to flip: it opposes whatever the wheel is doing. The
-	# handbrake is ADDED on its wheels rather than replacing the foot brake there, or
-	# pulling it while braking would take the foot brake off the rear axle.
-	#
-	# One more fact from that source: a wheel with any engine force on it ignores its
-	# brake entirely, so throttle and brake together is throttle.
-	var rig := _push_rig()
-	if rig != null:
-		var row := PackedFloat64Array()
-		super._add_inputs(command, row)
-		rig.push(row, engine_force_for(command.throttle), vehicle.forward_speed(), step_seconds(), delta)
-
-	# The slide. The brake alone never breaks a rear wheel loose (Godot's vehicle does not
-	# lock one), so a handbrake turn is the rear tyres' grip let go while it is held.
-	_set_rear_grip(command.handbrake and tunables.handbrake_grip_fraction < 1.0)
+	GSSimVehiclePush.push(self, command, delta)
 
 
 func _stock_script() -> Script:
@@ -218,26 +171,12 @@ func _make_rig() -> RefCounted:
 	return rig if rig != null and rig.set_wheeled(body, tunables, _wheels, held, _driven_wheels.size()) else null
 
 
-func _add_inputs(command: GSVehicleCommand, to: PackedFloat64Array) -> void:
-	super(command, to)
-	if command.handbrake or _rear_grip_held:
-		_set_rear_grip(command.handbrake and tunables.handbrake_grip_fraction < 1.0)
-
-
 ## The length of one physics step, in seconds, which is what turns a force into the
 ## impulse Godot's wheel wants. The body's own figure rather than the delta [method drive]
 ## was handed: a game may tick its vehicles at its own rate, and the brake is applied
 ## once per PHYSICS step whatever that rate is (and with [member Engine.time_scale]).
 func step_seconds() -> float:
-	var body := vehicle.node as Node
-
-	if body != null and body.is_inside_tree():
-		var measured := body.get_physics_process_delta_time()
-
-		if measured > 0.0:
-			return measured
-
-	return 1.0 / float(maxi(Engine.physics_ticks_per_second, 1))
+	return GSSimVehiclePush.step_seconds(vehicle.node as Node)
 
 
 func describe() -> Dictionary:

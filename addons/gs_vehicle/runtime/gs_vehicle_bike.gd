@@ -27,19 +27,3 @@ func _stock_script() -> Script:
 func _layout() -> void:
 	_mounts = PackedVector3Array([Vector3(0.0, 0.0, -_extent.z * 0.9), Vector3(0.0, 0.0, _extent.z * 0.9)])
 	_sides = PackedFloat64Array([1.0, -1.0])
-
-
-func _ray_length() -> float:
-	return _extent.y + tunables.suspension_travel
-
-
-func _params(command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
-	return PackedFloat64Array([
-		engine_force_for(command.throttle), tunables.brake_force, steering, _extent.z * 1.8, _ray_length(),
-		tunables.suspension_travel * 0.5, grip, deg_to_rad(wheelie_deg), deg_to_rad(max_lean_deg),
-		deg_to_rad(air_pitch_rate_deg), _extent.z * 0.9,
-	])
-
-
-func _solve(input: PackedFloat64Array) -> PackedFloat64Array:
-	return _native.bike(input) if is_native() else PackedFloat64Array()  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed

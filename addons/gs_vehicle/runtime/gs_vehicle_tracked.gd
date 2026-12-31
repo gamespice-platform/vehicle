@@ -28,18 +28,3 @@ func _layout() -> void:
 			var z := lerpf(-0.85, 0.85, float(i) / float(count - 1)) * _extent.z
 			_mounts.append(Vector3(side * _extent.x * 0.85, 0.0, z))
 			_sides.append(side)
-
-
-func _ray_length() -> float:
-	return _extent.y + tunables.suspension_travel
-
-
-func _params(_command: GSVehicleCommand, _delta: float) -> PackedFloat64Array:
-	return PackedFloat64Array([
-		_extent.x * 0.85, tunables.top_speed, tunables.reverse_fraction, tunables.engine_force, tunables.brake_force,
-		deg_to_rad(turn_rate_deg), _ray_length(), tunables.suspension_travel * 0.5, grip_along, grip_across, _state[0],
-	])
-
-
-func _solve(input: PackedFloat64Array) -> PackedFloat64Array:
-	return _native.tracked(input) if is_native() else PackedFloat64Array()  # perf-lint: allow dynamic_call GameSpice Sim is optional, so its class is not typed
