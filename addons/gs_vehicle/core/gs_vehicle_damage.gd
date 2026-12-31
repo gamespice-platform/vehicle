@@ -1,5 +1,5 @@
 class_name GSVehicleDamage
-extends RefCounted
+extends GSSimVehicleDamage
 
 ## What a vehicle has lost: parts that come off and wheels whose tyre has burst, as data. No node, no physics, no randomness.
 ## A hit is a change of speed (m/s) at a point, never a force, so one strengths table serves every vehicle; the nearest part takes most of it and hits below [member min_share] are ignored.
@@ -122,89 +122,6 @@ func add_wheel(centre: Vector3, tyre_strength: float, hub_strength: float, reach
 	return wheels.size() - 1
 
 
-## A knock of [param dv] m/s at [param at] (body frame). Returns what came of it, in order:
-## dicts with kind "part" (id), "worn", "popped" or "lost" (wheel index).
-func hit(at: Vector3, dv: float) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-
-	if dv <= 0.0:
-		return out
-
-	var widen := 1.0 + dv * reach_growth
-
-	for id: StringName in parts:
-		var part: Part = parts[id]
-
-		if part.lost:
-			continue
-
-		var felt := dv * _falloff(at.distance_to(part.centre), part.reach * widen)
-
-		if felt < part.strength * min_share:
-			if fatigue > 0.0 and felt > 0.0:
-				part.health = maxf(part.health - felt / part.strength * fatigue, 0.05)
-			continue
-
-		part.health -= felt / part.strength
-
-		if part.health <= 0.0:
-			part.health = 0.0
-			part.lost = true
-			out.append({"kind": "part", "id": id})
-
-	for i in wheels.size():
-		var felt := dv * _falloff(at.distance_to(wheels[i].centre), wheels[i].reach * widen)
-		out.append_array(hit_wheel(i, felt))
-
-	return out
-
-
-## A knock straight into wheel [param index] (a hard landing, a kerb, something on the road).
-func hit_wheel(index: int, dv: float) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-
-	if index < 0 or index >= wheels.size():
-		return out
-
-	var w := wheels[index]
-
-	if w.state == Wheel.LOST:
-		return out
-
-	var worn_stage := false
-
-	if w.state == Wheel.INTACT and dv > 0.0:
-		var share := dv / w.tyre_strength
-		var before := int(w.wear * 4.0)
-		w.wear = minf(w.wear + share * wear_rate * (1.0 if dv >= w.tyre_strength * min_share else 0.1), 0.98)
-		worn_stage = int(w.wear * 4.0) > before
-
-	if w.state == Wheel.INTACT and dv >= w.tyre_strength * min_share:
-		w.tyre_health -= dv / w.tyre_strength
-
-		if w.tyre_health <= 0.0:
-			w.tyre_health = 0.0
-			w.state = Wheel.POPPED
-			out.append({"kind": "popped", "wheel": index})
-
-	# The hub feels every hit, so one big enough takes a whole wheel off at once.
-	if dv >= w.hub_strength * min_share:
-		w.hub_health -= dv / w.hub_strength
-
-		if w.hub_health <= 0.0:
-			w.hub_health = 0.0
-			if w.state == Wheel.INTACT:
-				w.state = Wheel.POPPED
-				out.append({"kind": "popped", "wheel": index})
-			w.state = Wheel.LOST
-			out.append({"kind": "lost", "wheel": index})
-
-	if worn_stage and out.is_empty():
-		out.append({"kind": "worn", "wheel": index})
-
-	return out
-
-
 ## Bursts a tyre now (a spike strip, a console command). Nothing if it is not intact.
 func pop(index: int) -> Array[Dictionary]:
 	if index < 0 or index >= wheels.size() or wheels[index].state != Wheel.INTACT:
@@ -320,50 +237,6 @@ func to_dict() -> Dictionary:
 	for w in wheels:
 		worn.append(int(round(w.wear * 100.0)))
 	return {"lost": ids, "wheels": states, "wear": worn}
-
-
-## Takes on what [method to_dict] said (a client, a joiner). Returns what is newly lost, as
-## [method hit] does, so the same handler shows it; a repair (fewer losses) is applied quietly.
-func apply_dict(data: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var lost := {}
-
-	for raw: Variant in data.get("lost", []):
-		lost[StringName(str(raw))] = true
-
-	for id: StringName in parts:
-		var part: Part = parts[id]
-		var now := lost.has(id)
-		if now and not part.lost:
-			out.append({"kind": "part", "id": id})
-		part.lost = now
-		part.health = 0.0 if now else 1.0
-
-	var states: Array = data.get("wheels", [])
-
-	for i in mini(states.size(), wheels.size()):
-		var to := clampi(int(states[i]), Wheel.INTACT, Wheel.LOST)
-		var w := wheels[i]
-		if to > w.state:
-			if w.state == Wheel.INTACT:
-				out.append({"kind": "popped", "wheel": i})
-			if to == Wheel.LOST:
-				out.append({"kind": "lost", "wheel": i})
-		w.state = to
-		w.tyre_health = 1.0 if to == Wheel.INTACT else 0.0
-		var worn: Array = data.get("wear", [])
-		if i < worn.size():
-			var was := w.wear
-			w.wear = clampf(float(worn[i]) / 100.0, 0.0, 1.0) if to == Wheel.INTACT else 0.0
-			if to == Wheel.INTACT and absf(w.wear - was) >= 0.05:
-				out.append({"kind": "worn", "wheel": i})
-		w.hub_health = 0.0 if to == Wheel.LOST else 1.0
-
-	return out
-
-
-static func _falloff(distance: float, reach: float) -> float:
-	return clampf(1.0 - distance / reach, 0.0, 1.0)
 
 
 func describe() -> Dictionary:
