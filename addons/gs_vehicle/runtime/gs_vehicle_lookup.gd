@@ -1,5 +1,5 @@
 @tool
-extends Node
+extends GSSimVehicleSpawnerNode
 
 ## The lookup half of [GSVehicleSpawner]: which vehicles exist, whose they are, and what they cost.
 ## The spawner extends this; use the spawner.
