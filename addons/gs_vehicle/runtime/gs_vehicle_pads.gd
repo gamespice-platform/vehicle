@@ -247,13 +247,9 @@ func _pick(pad: Dictionary) -> String:
 
 
 ## The vehicle pad [param pad_id] has out (or the one of [method strays] by that id), or null.
+# native-twin: GSSimVehicleWire.vehicle_for
 func vehicle_of(pad_id: String) -> GSVehicleInstance:
-	if _pads.has(pad_id):
-		return _vehicle(_pads[pad_id])
-	if spawner == null or not pad_id.begins_with(STRAY_PREFIX):
-		return null
-	var id := pad_id.trim_prefix(STRAY_PREFIX).to_int()
-	return spawner.get_vehicle(id) if _strays.has(id) else null
+	return GSSimVehicleWire.vehicle_for(self, pad_id) as GSVehicleInstance
 
 
 ## Why [param rider_id] may not get into [param vehicle], or "".

@@ -11,19 +11,6 @@ const NATIVE_CLASS := &"GSSimVehicleCraft"
 const ROW := Physics.MOUNT_ROW
 const UNLIMITED := -1
 
-static var _rows_wire: Object = null
-static var _rows_probed := false
-
-
-## GSSimVehicleWire's mount rows (gs-sim level 116), or null without it.
-static func _wire_native() -> Object:
-	if not _rows_probed:
-		_rows_probed = true
-		if ClassDB.class_exists(&"GSSimVehicleWire"):
-			var made: Object = ClassDB.instantiate(&"GSSimVehicleWire")
-			_rows_wire = made if made.has_method(&"mounts_pull") else null
-	return _rows_wire
-
 var vehicle: GSVehicleInstance = null
 
 var _ids: Array[StringName] = []
@@ -259,20 +246,12 @@ func specs() -> Array:
 	return out
 
 
-# native-twin: GSSimVehicleWire.mounts_pull
+# native-twin: GSSimVehicleWire.mount_rows
 func pull(into: Object) -> void:
-	var wire := _wire_native()
-	if wire != null:
-		wire.mounts_pull(into, _rows, _ammo, _wire)
+	GSSimVehicleWire.mount_rows(self, into, true)
 
 
 ## A client's copy of the server's aim and ammunition.
-# native-twin: GSSimVehicleWire.mounts_apply
+# native-twin: GSSimVehicleWire.mount_rows
 func apply(from: Object) -> void:
-	var wire := _wire_native()
-	if wire == null:
-		return
-	var made: Array = wire.mounts_apply(from, _rows, _ammo, _wire)
-	_rows = made[0]
-	_ammo = made[1]
-	_pose()
+	GSSimVehicleWire.mount_rows(self, from, false)
