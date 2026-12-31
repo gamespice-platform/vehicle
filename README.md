@@ -1,6 +1,6 @@
 [![Vehicle - GameSpice addon](https://raw.githubusercontent.com/gamespice-platform/vehicle/main/docs/banner.png)](https://moddingcommunity.com/a/30-gs-vehicle)
 
-Vehicles for Godot 4: a catalogue of definitions, handling as layered configuration, seats as data, and a safe handover when a player gets in or out. Add it when players should be able to drive somewhere rather than only walk.
+Vehicles for Godot 4.7+: a catalogue of definitions, handling as layered configuration, seats as data, and a safe handover when a player gets in or out. Add it when players should be able to drive somewhere rather than only walk.
 
 GameSpice addon, MIT licensed, built with Claude Code. `examples/vehicle_selftest.tscn` is the headless test. Several games in [Zee's Games](https://zeesgames.com) put players in vehicles with it, on live servers built from GameSpice addons. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/vehicle/issues).
 
@@ -26,7 +26,7 @@ The vehicles [Fatal Contact](https://github.com/zees-games/game-fatal-contact) d
 
 ## Install / Getting started
 
-1. Get [Godot 4.7](https://godotengine.org/download).
+1. Get [Godot 4.7+](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_vehicle/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-vehicle in *Project > Project Settings > Plugins*.
 
 GameSpice Core is the only dependency.
