@@ -92,25 +92,8 @@ func _bind_native() -> void:
 func update(speed: float, throttle: float, running: bool, delta: float) -> void:
 	if _animator != null:
 		_animator.feed(running)
-	if _mix == null:
-		return
-	var made: int = _mix.update(speed, throttle, running, delta, top_speed, _ground, _interior)
-	_speed = absf(speed)
-	_seen = true
-	if made != 0:
-		if made & (1 << 8):
-			_one_shot(&"start")
-		elif made & (1 << 9):
-			_one_shot(&"stop")
-		for i in LOOPS.size():
-			if made & (1 << i):
-				_count(LOOPS[i])
-	_damage_wait = maxf(_damage_wait - maxf(delta, 0.001), 0.0)
-	if _paths.has("flyby"):
-		var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-		var away := global_position.distance_to(camera.global_position) if camera != null else -1.0
-		if _mix.pass_by(away, running and _speed > top_speed * 0.4, delta):
-			_one_shot(&"flyby")
+	if _mix != null:
+		_mix.frame(self, speed, throttle, running, delta)
 
 
 ## What is under it: [code]&"road"[/code], [code]&"dirt"[/code], [code]&"water"[/code], or empty when airborne.

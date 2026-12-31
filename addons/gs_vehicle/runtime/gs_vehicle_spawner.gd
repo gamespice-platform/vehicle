@@ -137,34 +137,7 @@ func tick(delta: float) -> void:
 func set_command(
 	instance_id: int, rider_id: StringName, command: GSVehicleCommand
 ) -> GSResult:
-	var vehicle := get_vehicle(instance_id)
-
-	if vehicle == null or not vehicle.is_alive():
-		return GSResult.fail(GSError.CODE_STATE, "That vehicle is not there.")
-
-	if vehicle.driver() != rider_id:
-		return GSResult.fail(
-			GSError.CODE_FORBIDDEN, "You are not driving that vehicle."
-		)
-
-	vehicle.command = command
-
-	if command != null and command.exit_requested:
-		# Acted on here rather than left to the game, because the exit rules and the
-		# placement sweep are this addon's and a game that had to remember to check
-		# `exit_requested` is a game where one code path forgets.
-		command.exit_requested = false
-
-		# The placement sweep is a space query, which may only run in the physics step;
-		# a request arrives between ticks, so it waits for the next one. The refusal, if
-		# any, comes from the ride's `refused` signal as it always did.
-		if not _stepping:
-			_deferred.append({"kind": &"exit", "id": instance_id, "rider": rider_id})
-			return GSResult.success(null)
-
-		return ride.exit(vehicle, rider_id)
-
-	return GSResult.success(null)
+	return GSSimVehicleRide.order(self, instance_id, rider_id, command)
 
 
 ## Spawns one vehicle. Null on refusal, with [signal refused] emitted.
@@ -455,14 +428,6 @@ var _deferred: Array[Dictionary] = []
 ## How many requests wait for the next tick.
 func pending_count() -> int:
 	return _deferred.size()
-
-
-func _is_queued(kind: StringName, instance_id: int) -> bool:
-	for entry in _deferred:
-		if entry["kind"] == kind and entry["id"] == instance_id:
-			return true
-
-	return false
 
 
 ## Breaks the reference between a vehicle and the chassis driving it. BOTH ends.

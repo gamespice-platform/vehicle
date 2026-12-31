@@ -24,22 +24,7 @@ func get_vehicle(instance_id: int) -> GSVehicleInstance:
 
 ## The vehicle a node belongs to, or null. For a shot, or a "press use" trace.
 func vehicle_for_node(node: Node) -> GSVehicleInstance:
-	if node == null:
-		return null
-
-	# Walks up, because a query hits a collider that may be a child of the vehicle's
-	# root — a wheel, a door, a turret.
-	var walk := node
-
-	while walk != null:
-		var found: Variant = _vehicles.get(walk.get_instance_id())
-
-		if found is GSVehicleInstance:
-			return found
-
-		walk = walk.get_parent()
-
-	return null
+	return GSSimVehicleView.vehicle_for_node(_vehicles, node)
 
 
 ## What [param rider_id] is riding in, or null.
@@ -51,22 +36,7 @@ func vehicle_of_rider(rider_id: StringName) -> GSVehicleInstance:
 ## Nearest rather than first, because a player standing between two cars means the one they are looking at,
 ## and nearest is the cheapest approximation of that which does not need their camera.
 func nearest_free(point: Vector3, radius: float) -> GSVehicleInstance:
-	var best: GSVehicleInstance = null
-	var best_sq := radius * radius
-
-	for id in _vehicles:
-		var vehicle: GSVehicleInstance = _vehicles[id]
-
-		if not vehicle.is_alive() or vehicle.is_full():
-			continue
-
-		var d_sq := vehicle.position().distance_squared_to(point)
-
-		if d_sq <= best_sq:
-			best_sq = d_sq
-			best = vehicle
-
-	return best
+	return GSSimVehicleView.nearest_free(_vehicles, point, radius)
 
 
 func world_count() -> int:
@@ -74,57 +44,23 @@ func world_count() -> int:
 
 
 func world_cost() -> int:
-	var total := 0
-
-	for id in _vehicles:
-		total += (_vehicles[id] as GSVehicleInstance).def.cost
-
-	return total
+	return GSSimVehicleView.world_cost(_vehicles)
 
 
 func owner_cost(owner_id: StringName) -> int:
-	var found: Variant = _by_owner.get(owner_id)
-
-	if not (found is Array):
-		return 0
-
-	var total := 0
-
-	for id in (found as Array):
-		var vehicle: Variant = _vehicles.get(int(id))
-
-		if vehicle is GSVehicleInstance:
-			total += (vehicle as GSVehicleInstance).def.cost
-
-	return total
+	return GSSimVehicleView.owner_cost(_vehicles, _by_owner.get(owner_id))
 
 
 ## Every live vehicle. A copy, because callers walk it to decide what to remove.
 func all_vehicles() -> Array[GSVehicleInstance]:
 	var out: Array[GSVehicleInstance] = []
-
-	for id in _vehicles:
-		var vehicle: GSVehicleInstance = _vehicles[id]
-
-		if vehicle.is_alive():
-			out.append(vehicle)
-
+	out.assign(GSSimVehicleView.all_vehicles(_vehicles))
 	return out
 
 
 func vehicles_of(owner_id: StringName) -> Array[GSVehicleInstance]:
 	var out: Array[GSVehicleInstance] = []
-	var found: Variant = _by_owner.get(owner_id, [])
-
-	if not (found is Array):
-		return out
-
-	for id in (found as Array):
-		var vehicle: Variant = _vehicles.get(int(id))
-
-		if vehicle is GSVehicleInstance:
-			out.append(vehicle)
-
+	out.assign(GSSimVehicleView.vehicles_of(_vehicles, _by_owner.get(owner_id)))
 	return out
 
 

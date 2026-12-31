@@ -85,20 +85,14 @@ func hull() -> AABB:
 
 
 ## The middle of [method hull] in the world.
-# hot-script: one transform, only while the vehicle runs at people.
 func hull_centre() -> Vector3:
-	return node.global_transform * hull().get_center() if is_alive() else Vector3.ZERO
+	return GSSimVehicleView.hull_centre(self)
 
 
 ## Metres from [param point] to the nearest side of the hull, 0 inside it. What "in reach" means
 ## for a long vehicle, whose centre is metres from its nose.
-# hot-script: one transform, when somebody asks to get in.
 func distance_to(point: Vector3) -> float:
-	if not is_alive():
-		return INF
-	var box := hull()
-	var at := node.global_transform.affine_inverse() * point
-	return at.distance_to(at.clamp(box.position, box.end))
+	return GSSimVehicleView.distance_to(self, point)
 
 
 func position() -> Vector3:
@@ -120,26 +114,16 @@ func speed() -> float:
 ## sliding sideways off a cliff has a large speed and is not going anywhere; a rule
 ## refusing an exit at speed should let that player out.
 func forward_speed() -> float:
-	if not is_alive():
-		return 0.0
-
-	return velocity().dot(-node.global_transform.basis.z)
+	return GSSimVehicleView.forward_speed(self)
 
 
 ## Whether the vehicle is more upside down than not.
 func is_inverted() -> bool:
-	if not is_alive():
-		return false
-
-	return node.global_transform.basis.y.dot(Vector3.UP) < 0.0
+	return GSSimVehicleView.is_inverted(self)
 
 
 func seat_of(rider_id: StringName) -> StringName:
-	for seat_id in occupants:
-		if StringName(occupants[seat_id]) == rider_id:
-			return seat_id
-
-	return &""
+	return GSSimVehicleView.seat_of(self, rider_id)
 
 
 func has_rider(rider_id: StringName) -> bool:
@@ -164,26 +148,12 @@ func is_full() -> bool:
 
 ## Who is driving, or empty. The first driving seat with somebody in it.
 func driver() -> StringName:
-	if def == null:
-		return &""
-
-	for seat in def.driver_seats():
-		if occupants.has(seat.id):
-			return StringName(occupants[seat.id])
-
-	return &""
+	return GSSimVehicleView.driver(self)
 
 
 ## The first seat nobody is in, or null. Definition order, so the driver comes first.
 func first_free_seat() -> GSVehicleSeat:
-	if def == null:
-		return null
-
-	for seat in def.seats:
-		if not occupants.has(seat.id):
-			return seat
-
-	return null
+	return GSSimVehicleView.first_free_seat(self)
 
 
 func health_fraction() -> float:

@@ -5,9 +5,6 @@ extends CPUParticles3D
 ## Child of the vehicle body behind the rear axle; set [member wet], call [method drive] each frame.
 ## Purely visual, so client only.
 
-## Speed below which nothing is thrown, m/s.
-const MIN_SPEED := 4.0
-
 ## Whether the road under the vehicle is wet.
 var wet: bool = false
 
@@ -41,7 +38,4 @@ func _init() -> void:
 
 ## Once a frame with the vehicle's speed in m/s.
 func drive(speed: float) -> void:
-	var on := wet and absf(speed) > MIN_SPEED
-	emitting = on
-	if on:
-		initial_velocity_max = 3.5 + absf(speed) * 0.1
+	GSSimVehicleView.spray(self, wet, speed)

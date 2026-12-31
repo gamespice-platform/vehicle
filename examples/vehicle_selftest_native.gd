@@ -6,7 +6,6 @@ extends RefCounted
 const TICK := 1.0 / 60.0
 
 var t: Node
-## Drives the batch handed to the library since the last reset.
 
 
 func _init(suite: Node) -> void:

@@ -95,60 +95,19 @@ func brake_then_reverse(forward_speed: float, stopped_below: float = STOPPED_BEL
 ## player can edit, and a throttle of 40 is 40 times the engine force with nothing
 ## erroring anywhere — the vehicle simply drives at an impossible speed and every other
 ## number stays plausible.
-# hot-script: a few clamps on one object; crossing into Rust costs more than they do.
 func sanitise() -> GSVehicleCommand:
-	throttle = clampf(throttle, -1.0, 1.0)
-	steer = clampf(steer, -1.0, 1.0)
-	brake = clampf(brake, 0.0, 1.0)
-
-	# NaN survives a clamp — `clampf(NAN, -1, 1)` is NAN — and one NaN reaching a
-	# physics body puts its transform beyond recovery for the rest of the round, with
-	# the vehicle vanishing rather than erroring. It costs three compares to refuse.
-	if not is_finite(throttle):
-		throttle = 0.0
-	if not is_finite(steer):
-		steer = 0.0
-	if not is_finite(brake):
-		brake = 0.0
-
-	aim_yaw = 0.0 if not is_finite(aim_yaw) else fposmod(aim_yaw, TAU)
-	aim_pitch = 0.0 if not is_finite(aim_pitch) else clampf(aim_pitch, -PI * 0.5, PI * 0.5)
-
-	pitch = 0.0 if not is_finite(pitch) else clampf(pitch, -1.0, 1.0)
-	roll = 0.0 if not is_finite(roll) else clampf(roll, -1.0, 1.0)
-	yaw = 0.0 if not is_finite(yaw) else clampf(yaw, -1.0, 1.0)
-
+	GSSimVehicleView.sanitise(self)
 	return self
 
 
 ## The command as it crosses the wire, in [method from_array]'s order. [member exit_requested] is bit 4 of the flags.
-# hot-script: packs one command for the wire, once a tick per local driver.
 func to_array() -> PackedFloat32Array:
-	var flags := int(handbrake) | int(boost) << 1 | int(stunt) << 2 | int(exit_requested) << 3
-	return PackedFloat32Array([throttle, steer, brake, aim_yaw, aim_pitch, pitch, roll, yaw, flags])  # perf-lint: allow alloc one small array per tick, for the wire
+	return GSSimVehicleView.pack(self)
 
 
 ## A sanitised command from [method to_array]; an idle one for anything of the wrong size.
 static func from_array(data: PackedFloat32Array) -> GSVehicleCommand:
-	var cmd := GSVehicleCommand.new()
-
-	if data.size() != 9:
-		return cmd
-
-	cmd.throttle = data[0]
-	cmd.steer = data[1]
-	cmd.brake = data[2]
-	cmd.aim_yaw = data[3]
-	cmd.aim_pitch = data[4]
-	cmd.pitch = data[5]
-	cmd.roll = data[6]
-	cmd.yaw = data[7]
-	var flags := 0 if not is_finite(data[8]) else int(data[8])
-	cmd.handbrake = flags & 1 != 0
-	cmd.boost = flags & 2 != 0
-	cmd.stunt = flags & 4 != 0
-	cmd.exit_requested = flags & 8 != 0
-	return cmd.sanitise()
+	return GSSimVehicleView.unpack(GSVehicleCommand.new(), data)
 
 
 # hot-script: a few comparisons on one object; crossing into Rust costs more than they do.

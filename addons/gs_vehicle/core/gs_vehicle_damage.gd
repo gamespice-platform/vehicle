@@ -174,12 +174,7 @@ func wheel_state(index: int) -> int:
 
 ## The grip wheel [param index] has left, as a fraction of an intact one's.
 func grip_of(index: int) -> float:
-	match wheel_state(index):
-		Wheel.POPPED:
-			return popped_grip
-		Wheel.LOST:
-			return hub_grip
-	return 1.0 - worn_grip_loss * wear_of(index)
+	return grip_left(index)
 
 
 ## Wheel [param index]'s wear, 0 new to 1 flat; a burst or lost wheel is fully worn.
@@ -192,18 +187,7 @@ func wear_of(index: int) -> float:
 ## How broken the vehicle looks, 0 whole to 1 wrecked: parts lost or worn, tyres burst or
 ## worn. What a smoke plume follows.
 func distress() -> float:
-	var total := 0.0
-	var count := 0
-	for id: StringName in parts:
-		var part: Part = parts[id]
-		if part.kind == &"cargo":
-			continue
-		total += 1.0 if part.lost else 1.0 - part.health
-		count += 1
-	for i in wheels.size():
-		total += wear_of(i)
-		count += 1
-	return total / float(count) if count > 0 else 0.0
+	return mean_wear()
 
 
 ## The kilograms gone with the parts that have come off.
@@ -227,16 +211,7 @@ func lost_parts() -> Array[StringName]:
 ## What has been lost, for the wire: [code]{"lost": [ids], "wheels": [state per wheel]}[/code].
 ## Health is not sent: a client never decides a loss.
 func to_dict() -> Dictionary:
-	var states: Array[int] = []
-	for w in wheels:
-		states.append(w.state)
-	var ids: Array[String] = []
-	for id in lost_parts():
-		ids.append(String(id))
-	var worn: Array[int] = []
-	for w in wheels:
-		worn.append(int(round(w.wear * 100.0)))
-	return {"lost": ids, "wheels": states, "wear": worn}
+	return on_the_wire()
 
 
 func describe() -> Dictionary:
