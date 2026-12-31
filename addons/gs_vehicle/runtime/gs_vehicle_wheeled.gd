@@ -119,23 +119,7 @@ func _strengthen_suspension() -> void:
 
 
 func _apply_wheel_tunables() -> void:
-	for wheel in _wheels:
-		wheel.suspension_travel = tunables.suspension_travel
-		wheel.suspension_stiffness = tunables.suspension_stiffness
-		wheel.damping_compression = tunables.damping_compression
-		wheel.damping_relaxation = tunables.damping_relaxation
-
-		# The rear grip fraction is applied to the wheels the handbrake acts on, which
-		# are the rear ones by the definition above. Making the back end let go first is
-		# deliberate: understeer is a vehicle that will not turn and oversteer is one a
-		# player can catch.
-		var rear := _handbrake_wheels.has(wheel)
-		wheel.wheel_friction_slip = (
-			tunables.friction_slip * tunables.rear_grip_fraction
-			if rear else tunables.friction_slip
-		) * float(_wheel_grip.get(wheel, 1.0))
-
-	_rear_grip_held = false
+	GSSimVehicleRig.apply_wheels(self)
 
 
 ## The wheels, in child order: the order [GSVehicleDamage]'s wheels are numbered in.
