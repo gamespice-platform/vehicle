@@ -131,15 +131,6 @@ var _stuck_for: float = 0.0
 var _reversing_for: float = 0.0
 var _last_command: GSVehicleCommand = null
 
-const NATIVE_CLASS := &"GSSimVehicleDriver"
-
-## Whether GameSpice Sim is here to step this driver: without it the vehicle is held on its brake.
-var _stepped := false
-
-
-func _init() -> void:
-	_stepped = ClassDB.class_exists(NATIVE_CLASS)
-
 
 # --- Where to go --------------------------------------------------------------
 
@@ -179,19 +170,7 @@ func is_last_waypoint() -> bool:
 
 ## One tick's command for a vehicle. The ordinary entry point.
 func drive(vehicle: GSVehicleInstance, delta: float) -> GSVehicleCommand:
-	if vehicle == null or not vehicle.is_alive():
-		state = State.IDLE
-		return GSVehicleCommand.new()
-
-	var transform := vehicle.node.global_transform
-
-	return drive_from(
-		transform.origin,
-		-transform.basis.z,
-		transform.basis.x,
-		vehicle.velocity(),
-		delta
-	)
+	return GSSimVehicleDriver.drive(self, vehicle, delta)
 
 
 ## The same decision from raw numbers, for anything that is not a
@@ -208,41 +187,12 @@ func drive_from(
 	velocity: Vector3,
 	delta: float
 ) -> GSVehicleCommand:
-	if _stepped:
-		return _drive_native(position, forward, right, velocity, delta)
-	var command := GSVehicleCommand.new()
-	command.brake = 1.0
-	return _finish(command)
+	return GSSimVehicleDriver.drive_from(self, position, forward, right, velocity, delta)
 
 
-# native-twin: GSSimVehicleDriver.step
-func _drive_native(
-	position: Vector3, forward: Vector3, right: Vector3, velocity: Vector3, delta: float
-) -> GSVehicleCommand:
-	var numbers := PackedFloat64Array([  # perf-lint: allow alloc one row a driven bot a tick
-		waypoint_radius, arrive_radius, look_ahead, target_speed, corner_slowdown, brake_gain,
-		arrive_slowdown, steering_response_deg, handbrake_angle_deg, handbrake_min_speed,
-		stuck_speed, stuck_time, reverse_time, 1.0 if counter_steer_reversing else 0.0,
-		_last_command.throttle if _last_command != null else 0.0,
-		_stuck_for, _reversing_for, int(state), index, delta,
-	])
-	var out: PackedFloat64Array = ClassDB.class_call_static(NATIVE_CLASS, &"step", numbers, route, position, forward, right, velocity)  # perf-lint: allow dynamic_call one native call a driven bot
-	var was_reversing := state == State.REVERSING
-
-	state = int(out[4]) as State
-	index = int(out[5])
-	_stuck_for = out[6]
-	_reversing_for = out[7]
-
-	if state == State.REVERSING and not was_reversing:
-		_log_stuck(position)
-
-	var command := GSVehicleCommand.new()
-	command.throttle = out[0]
-	command.steer = out[1]
-	command.brake = out[2]
-	command.handbrake = out[3] > 0.0
-	return _finish(command)
+## An empty command, for Rust to fill in.
+func _blank() -> GSVehicleCommand:
+	return GSVehicleCommand.new()
 
 
 # hot-script: a debug line, only when a bot gets stuck
@@ -252,12 +202,6 @@ func _log_stuck(position: Vector3) -> void:
 		"waypoint": index,
 		"of": route.size(),
 	})
-
-
-func _finish(command: GSVehicleCommand) -> GSVehicleCommand:
-	command.sanitise()
-	_last_command = command
-	return command
 
 
 ## Whether the driver has run out of route.

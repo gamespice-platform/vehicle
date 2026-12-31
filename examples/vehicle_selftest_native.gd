@@ -7,7 +7,6 @@ const TICK := 1.0 / 60.0
 
 var t: Node
 ## Drives the batch handed to the library since the last reset.
-var _handed := 0
 
 
 func _init(suite: Node) -> void:
@@ -26,22 +25,15 @@ func test_native_parity() -> void:
 
 	var spawner: GSVehicleSpawner = t._spawner()
 	var ground: StaticBody3D = t._wall(Vector3(3000, -0.5, -150), Vector3(60, 1, 400))
-	var native := GSVehicleBatch.new().is_native()
 
-	_check_wheeled(spawner, native)
 	_check_tick(spawner)
 	var scripted := spawner.spawn(&"scripted", Vector3(3020, 2.0, 0))
 	t._check((scripted.chassis as GSVehicleChassis).native_rig() == null, "a chassis script of a game's own stays in script")
 	spawner.remove(scripted.instance_id)
 
-	_handed = 0
-	GSVehicleBatch.native_drive = false
-	var by_script: Array = await _fly(spawner)
-	GSVehicleBatch.native_drive = true
-	var by_native: Array = await _fly(spawner)
-	t._check(_near(by_script, by_native), "a hovercraft flies the script's path", "native %s: %s against %s" % [native, by_native, by_script])
-
-	t._check(_waived(GSVehicleBatch.RIG_CLASS) or _handed == 90, "and the library flew every tick of one flight", "%d of 90" % _handed)
+	var alone: Array = await _fly(spawner, false)
+	var by_fleet: Array = await _fly(spawner, true)
+	t._check(_near(alone, by_fleet), "a hovercraft flies one path by its chassis and by the fleet", "fleet %s against %s" % [by_fleet, alone])
 
 	var felt: Dictionary = await t._drift(spawner, Vector3(2990, 1.0, 0), 3)
 	t._check(_waived(GSVehicleBreakage.FEEL_CLASS) or (ClassDB.class_exists(GSVehicleBreakage.FEEL_CLASS) and not felt.is_empty()),
@@ -53,34 +45,7 @@ func test_native_parity() -> void:
 	t._done()
 
 
-## One tick of many commands from the same state: every number put on the body and its wheels is the script's.
-func _check_wheeled(spawner: GSVehicleSpawner, native: bool) -> void:
-	var jeep := spawner.spawn(&"jeep", Vector3(3000, 1.0, 0))
-	var chassis := jeep.chassis as GSVehicleWheeled
-	var body := jeep.node as VehicleBody3D
-	var batch := GSVehicleBatch.new()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 23
-	var differ := 0
-	for i in 200:
-		var command := GSVehicleCommand.make(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf())
-		command.handbrake = i % 3 == 0
-		var was := rng.randf_range(-0.5, 0.5)
-		body.linear_velocity = Vector3(rng.randf_range(-5, 5), 0.0, rng.randf_range(-40, 40))
-		chassis.steering = was
-		chassis.drive(command, TICK)
-		var want := _read(chassis, body)
-		chassis.steering = was
-		batch.drive(chassis, command, TICK)
-		_handed += batch._waiting.size()
-		batch.flush(TICK)
-		differ += int(_read(chassis, body) != want)
-	t._check(differ == 0, "a car is steered, driven and braked as the script does it", "native %s, %d of 200 differ" % [native, differ])
-	t._check(_waived(GSVehicleBatch.RIG_CLASS) or _handed == 200, "and the library drove each of them", "%d of 200" % _handed)
-	spawner.remove(jeep.instance_id)
-
-
-## The spawner's whole tick, driven and empty: the native fleet picks the commands the script picks.
+## The spawner's whole tick, driven and empty: the fleet does what the chassis does with the same command.
 func _check_tick(spawner: GSVehicleSpawner) -> void:
 	t._check(_waived(GSVehicleBatch.FLEET_CLASS) or spawner._fleet != null, "the library's fleet ticks a stock spawner")
 	var jeep := spawner.spawn(&"jeep", Vector3(3000, 1.0, 40))
@@ -98,14 +63,19 @@ func _check_tick(spawner: GSVehicleSpawner) -> void:
 		var was := rng.randf_range(-0.5, 0.5)
 		body.linear_velocity = Vector3(0.0, 0.0, rng.randf_range(-0.6, 0.6) if i % 2 == 0 else rng.randf_range(-40, 40))
 		var read: Array[PackedFloat64Array] = []
-		for by_native: bool in [false, true]:
-			GSVehicleBatch.native_drive = by_native
+		var given: GSVehicleCommand = jeep.command if i >= 100 else null
+		if given == null and absf(jeep.forward_speed()) < GSVehicleSpawner.PARK_SPEED:
+			given = GSVehicleCommand.make(0.0, 0.0, 1.0)
+		for by_fleet: bool in [false, true]:
 			chassis.steering = was
-			spawner.tick(TICK)
+			if by_fleet:
+				spawner.tick(TICK)
+			else:
+				chassis.drive(given, TICK)
 			read.append(_read(chassis, body))
 		differ += int(read[0] != read[1])
 	t._check(jeep.driver() != &"", "somebody drove the second half")
-	t._check(differ == 0, "a tick of the spawner drives a car as the script does", "%d of 200 differ" % differ)
+	t._check(differ == 0, "a tick of the spawner drives a car as its chassis does", "%d of 200 differ" % differ)
 	spawner.remove(jeep.instance_id)
 
 
@@ -117,15 +87,19 @@ func _read(chassis: GSVehicleWheeled, body: VehicleBody3D) -> PackedFloat64Array
 	return out
 
 
-func _fly(spawner: GSVehicleSpawner) -> Array:
+func _fly(spawner: GSVehicleSpawner, by_fleet: bool) -> Array:
 	# Every flight starts at the same point of a frame, or its first step takes two ticks of thrust.
 	await t.get_tree().physics_frame
 	var skiff := spawner.spawn(&"skiff", Vector3(3010, 1.0, 0))
-	var batch := GSVehicleBatch.new()
+	if by_fleet:
+		spawner.ride.enter(skiff, &"alice", t._rider())
 	for i in 90:
-		batch.drive(skiff.chassis as GSVehicleChassis, GSVehicleCommand.make(1.0, 0.5 if i > 40 else 0.0, 1.0 if i > 70 else 0.0), TICK)
-		_handed += batch._waiting.size()
-		batch.flush(TICK)
+		var command := GSVehicleCommand.make(1.0, 0.5 if i > 40 else 0.0, 1.0 if i > 70 else 0.0)
+		if by_fleet:
+			skiff.command = command
+			spawner.tick(TICK)
+		else:
+			(skiff.chassis as GSVehicleChassis).drive(command, TICK)
 		await t.get_tree().physics_frame
 	var at := skiff.position()
 	var out := [at.x, at.y, at.z, skiff.forward_speed()]

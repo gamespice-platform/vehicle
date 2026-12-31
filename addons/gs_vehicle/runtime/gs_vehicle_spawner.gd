@@ -108,7 +108,7 @@ func _init() -> void:
 	# straight after `new()` and before `add_child` — which is the order every example
 	# in this family is written in, and a null there is a crash in the host's own setup.
 	ride = GSVehicleRide.new()
-	_fleet = _batch.make_fleet(self)
+	_fleet = _batch.make_fleet()
 
 
 func _ready() -> void:
@@ -127,29 +127,6 @@ func _ready() -> void:
 func tick(delta: float) -> void:
 	if _clock != null:
 		_clock.run(self, delta)
-
-
-## The command [param vehicle] is driven by this tick; null for nobody's.
-# hot-script: picks one command per vehicle; the drive it feeds is native
-func _command_for(vehicle: GSVehicleInstance, delta: float) -> GSVehicleCommand:
-	# A vehicle with nobody driving it still gets a tick: it has to coast, roll down
-	# hills and be stopped by its own brakes. Skipping empty vehicles is what gives a
-	# parked car that ignores gravity on a slope.
-	if vehicle.driver() != &"":
-		return vehicle.command
-
-	# An autopilot only drives what nobody is driving. A person in the seat wins,
-	# because a passenger climbing into a convoy lorry taking it over is the only
-	# behaviour that does not need explaining to a player.
-	if vehicle.autopilot != null:
-		return vehicle.autopilot.drive(vehicle, delta)
-
-	# Nobody aboard and all but still: the foot brake holds it, or a motorcycle left on
-	# a slope rolls until it finds the sea. One still moving coasts.
-	if (vehicle.chassis as GSVehicleChassis).parks_on_brake() and absf(vehicle.forward_speed()) < PARK_SPEED:
-		return _parked
-
-	return null
 
 
 ## Hands a vehicle the driver's latest input.
@@ -470,7 +447,6 @@ var _stepping := false
 var _batch := GSVehicleBatch.new()
 var _fleet: RefCounted = null
 static var _clock: Object = GSNativeHooks.make(&"GSSimVehicleFleet", "vehicles do not drive")
-var _parked := GSVehicleCommand.make(0.0, 0.0, 1.0)
 
 ## Exits, destructions and removals that arrived between ticks, in arrival order.
 var _deferred: Array[Dictionary] = []

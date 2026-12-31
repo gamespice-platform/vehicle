@@ -176,7 +176,7 @@ func _drive(_command: GSVehicleCommand, _delta: float) -> void:
 	pass
 
 
-## This vehicle as [GSVehicleBatch] drives it natively, or null to keep it on [method drive]. Built on first use and
+## This vehicle as the spawner's fleet drives it, or null to go through [method drive]. Built on first use and
 ## again when the body or the tunables are swapped.
 func native_rig() -> RefCounted:
 	if vehicle == null or tunables == null or not vehicle.is_alive():
