@@ -1,4 +1,4 @@
-extends RefCounted
+extends GSSimVehicleMounts
 
 ## One vehicle's turrets and fixed guns, read from [code]def.meta.mounts[/code]: where they aim, how fast they get
 ## there, and what is left in them. Damage is the game's: [method try_fire] only says a shot left, and from where.
@@ -111,26 +111,6 @@ func ids() -> Array[StringName]:
 	return _ids.duplicate()
 
 
-## Where the mounts of [param seat_id] should turn to.
-func set_aim(seat_id: StringName, yaw: float, pitch: float) -> void:
-	if not is_finite(yaw) or not is_finite(pitch):
-		return
-	for i in _ids.size():
-		if _seats[i] == seat_id:
-			var want := wrapf(yaw, -PI, PI)
-			var arc := _arcs[i]
-			if arc.x != 0.0:
-				want = arc.x + clampf(wrapf(want - arc.x, -PI, PI), -arc.y, arc.y)
-			_rows[i * ROW + 2] = want
-			_rows[i * ROW + 3] = clampf(pitch, -PI * 0.5, PI * 0.5)
-
-
-## Where [param mount_id] points now, as (yaw, pitch).
-func aim(mount_id: StringName) -> Vector2:
-	var i := _ids.find(mount_id)
-	return Vector2.ZERO if i < 0 else Vector2(_rows[i * ROW], _rows[i * ROW + 1])
-
-
 ## Traverses, counts down and finishes reloads.
 # native-twin: GSSimVehicleCraft.mounts
 func step(delta: float) -> void:
@@ -167,20 +147,6 @@ func _pose() -> void:
 		_native.mounts_pose(_rows, _rest, _yaw_nodes, _pitch_nodes)
 
 
-## The muzzle in the world, pointing down its -Z. From the node when the model has one, else from the hull and aim.
-func muzzle_transform(mount_id: StringName) -> Transform3D:
-	var i := _ids.find(mount_id)
-	if i < 0:
-		return Transform3D.IDENTITY
-	var muzzle := _muzzles[i]
-	if muzzle != null and muzzle.is_inside_tree():
-		return muzzle.global_transform
-	var body := vehicle.node as Node3D
-	var hull := body.global_transform if body != null and body.is_inside_tree() else Transform3D.IDENTITY
-	var turned := Basis(Vector3.UP, _rows[i * ROW]) * Basis(Vector3.RIGHT, _rows[i * ROW + 1])
-	return hull * Transform3D(turned, Vector3.ZERO)
-
-
 ## Rounds left; [constant UNLIMITED] for a weapon with no magazine, 0 for no such mount.
 func ammo(mount_id: StringName) -> int:
 	var i := _ids.find(mount_id)
@@ -190,50 +156,6 @@ func ammo(mount_id: StringName) -> int:
 func is_reloading(mount_id: StringName) -> bool:
 	var i := _ids.find(mount_id)
 	return i >= 0 and _rows[i * ROW + 9] > 0.0
-
-
-## A shot, or an empty dictionary when the mount is not ready. An emptied magazine starts its own reload.
-func try_fire(mount_id: StringName) -> Dictionary:
-	var i := _ids.find(mount_id)
-	if i < 0 or vehicle == null or not vehicle.is_alive():
-		return {}
-	var at := i * ROW
-	if _rows[at + 8] > 0.0 or _rows[at + 9] > 0.0 or _ammo[i] == 0:
-		return {}
-	var weapon := _weapons[i]
-	var rof := float(weapon.get("rof_rpm", 0.0))
-	# The part of a tick the last cooldown overran comes off this one, so the rate is the weapon's own.
-	_rows[at + 8] = 60.0 / rof + minf(_rows[at + 8], 0.0) if rof > 0.0 else 0.0
-	if _ammo[i] > 0:
-		_ammo[i] -= 1
-		if _ammo[i] == 0:
-			reload(mount_id)
-	var muzzle := muzzle_transform(mount_id)
-	return {
-		"mount_id": mount_id,
-		"seat": _seats[i],
-		"kind": String(weapon.get("kind", "")),
-		"damage": float(weapon.get("damage", 0.0)),
-		"splash_m": float(weapon.get("splash_m", 0.0)),
-		"speed_mps": float(weapon.get("speed_mps", 0.0)),
-		"origin": muzzle.origin,
-		"direction": -muzzle.basis.z.normalized(),
-		"transform": muzzle,
-	}
-
-
-## Starts a reload, unless one is running or the magazine is full or unlimited.
-func reload(mount_id: StringName) -> bool:
-	var i := _ids.find(mount_id)
-	if i < 0 or _ammo[i] == UNLIMITED or _ammo[i] >= int(_weapons[i].get("magazine", 0)) or _rows[i * ROW + 9] > 0.0:
-		return false
-	var seconds := float(_weapons[i].get("reload_s", 0.0))
-	if seconds <= 0.0:
-		_ammo[i] = int(_weapons[i].get("magazine", 0))
-	else:
-		_rows[i * ROW + 9] = seconds
-		_reloading = true
-	return true
 
 
 ## What replicates for these mounts, in [method GSVehicleNetSync.specs]' form. Ammunition is rounds + 1 (0 unlimited).
