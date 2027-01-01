@@ -19,6 +19,7 @@ const FILE := "vehicle_provider.gd"
 
 
 ## Every provider under [param root], in name order: [{name, script, catalogue_path, credits}].
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func providers(root: String = ROOT) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 
@@ -55,6 +56,7 @@ static func providers(root: String = ROOT) -> Array[Dictionary]:
 
 ## Every provider's vehicles in one catalogue; empty when there is none. An id two providers
 ## use stays with the first by name.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func catalogue(root: String = ROOT) -> Catalogue:
 	var out := Catalogue.new()
 
@@ -65,6 +67,7 @@ static func catalogue(root: String = ROOT) -> Catalogue:
 
 
 ## Adds [param from]'s vehicles that [param into] does not have yet; the ids added.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func merge(into: Catalogue, from: Catalogue) -> PackedStringArray:
 	var added := PackedStringArray()
 
@@ -85,6 +88,7 @@ static func merge(into: Catalogue, from: Catalogue) -> PackedStringArray:
 
 
 ## The catalogue json at [param path], or null.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func read(path: String) -> Catalogue:
 	if not FileAccess.file_exists(path):
 		GSLog.warn("vehicle", "a vehicle catalogue is not there", {"path": path})
@@ -99,6 +103,7 @@ static func read(path: String) -> Catalogue:
 	return Catalogue.from_dictionary(data)
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func credits(root: String = ROOT) -> Array:
 	var out: Array = []
 
@@ -108,5 +113,6 @@ static func credits(root: String = ROOT) -> Array:
 	return out
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func _has(script: GDScript, method: String) -> bool:
 	return script.get_script_method_list().any(func(m: Dictionary) -> bool: return m["name"] == method)

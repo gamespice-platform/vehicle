@@ -51,6 +51,7 @@ var boost: bool = false
 var stunt: bool = false
 
 
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 static func make(
 	p_throttle: float = 0.0, p_steer: float = 0.0, p_brake: float = 0.0
 ) -> GSVehicleCommand:
@@ -95,12 +96,14 @@ func brake_then_reverse(forward_speed: float, stopped_below: float = STOPPED_BEL
 ## player can edit, and a throttle of 40 is 40 times the engine force with nothing
 ## erroring anywhere — the vehicle simply drives at an impossible speed and every other
 ## number stays plausible.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func sanitise() -> GSVehicleCommand:
 	GSSimVehicleView.sanitise(self)
 	return self
 
 
 ## The command as it crosses the wire, in [method from_array]'s order. [member exit_requested] is bit 4 of the flags.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func to_array() -> PackedFloat32Array:
 	return GSSimVehicleView.pack(self)
 

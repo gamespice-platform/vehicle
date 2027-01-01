@@ -134,6 +134,7 @@ func tick(delta: float) -> void:
 ## Refused when [param rider_id] is not the one driving, on the server, on every
 ## command — a client is a program the player can edit, and a passenger who could send
 ## a throttle would be driving from the back seat.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func set_command(
 	instance_id: int, rider_id: StringName, command: GSVehicleCommand
 ) -> GSResult:
@@ -141,6 +142,7 @@ func set_command(
 
 
 ## Spawns one vehicle. Null on refusal, with [signal refused] emitted.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 func spawn(
 	vehicle_id: StringName,
 	at: Vector3,
@@ -227,6 +229,7 @@ func spawn(
 ##
 ## The node is NOT reparented and NOT moved: whoever created it has already decided
 ## where it goes. Null on refusal, with [signal refused] emitted.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 func adopt(
 	body: Node3D,
 	vehicle_id: StringName,

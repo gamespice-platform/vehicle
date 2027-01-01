@@ -83,6 +83,7 @@ var refusal_count: int = 0
 ## Puts [param rider_id] into [param vehicle]. An empty [param seat_id] takes any seat.
 ##
 ## [param rider_node] may be null for a game that does not carry rider nodes.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func enter(
 	vehicle: GSVehicleInstance,
 	rider_id: StringName,
@@ -95,6 +96,7 @@ func enter(
 # --- Getting out --------------------------------------------------------------
 
 ## Takes [param rider_id] out of whatever they are in, if there is room to stand.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func exit(
 	vehicle: GSVehicleInstance, rider_id: StringName, force: bool = false
 ) -> GSResult:
@@ -102,6 +104,7 @@ func exit(
 
 
 ## Whether anybody may get out of [param vehicle] right now.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func may_exit(
 	vehicle: GSVehicleInstance, tunables: GSVehicleTunables = null
 ) -> GSResult:
@@ -113,6 +116,7 @@ func may_exit(
 ## Sweeps the seat's candidates in order and returns the first with room. Public,
 ## because a game wants to grey out the "get out" prompt rather than let a player press
 ## it and be told no.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func find_exit_position(
 	vehicle: GSVehicleInstance, seat: GSVehicleSeat
 ) -> GSResult:
@@ -149,6 +153,7 @@ func rider_count() -> int:
 	return _rider_vehicle.size()
 
 
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func _refuse(
 	rider_id: StringName, vehicle_id: StringName, reason: String
 ) -> GSResult:

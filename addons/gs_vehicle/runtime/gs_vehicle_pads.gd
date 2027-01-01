@@ -142,6 +142,7 @@ func apply(list: Array) -> void:
 
 
 ## All pads on or off. Off removes their vehicles, riders and all.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 func set_enabled(on: bool) -> void:
 	if on == enabled:
 		return

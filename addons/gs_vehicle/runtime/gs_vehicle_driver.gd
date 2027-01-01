@@ -180,6 +180,7 @@ func drive(vehicle: GSVehicleInstance, delta: float) -> GSVehicleCommand:
 ## banked corner steers in its own frame rather than in the world's. Both are
 ## normalised here; a caller passing a basis column has already normalised them and the
 ## second call costs nothing worth measuring.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func drive_from(
 	position: Vector3,
 	forward: Vector3,

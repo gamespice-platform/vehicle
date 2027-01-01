@@ -85,12 +85,14 @@ func hull() -> AABB:
 
 
 ## The middle of [method hull] in the world.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func hull_centre() -> Vector3:
 	return GSSimVehicleView.hull_centre(self)
 
 
 ## Metres from [param point] to the nearest side of the hull, 0 inside it. What "in reach" means
 ## for a long vehicle, whose centre is metres from its nose.
+# hot-script: hook the native vehicle tick does this itself; the script is for an override or a seat change. Per-tick work here: WRITE IT IN RUST.
 func distance_to(point: Vector3) -> float:
 	return GSSimVehicleView.distance_to(self, point)
 
