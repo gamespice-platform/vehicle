@@ -5,6 +5,6 @@ extends "res://addons/gs_vehicle/runtime/gs_vehicle_tracked.gd"
 var solved := 0
 
 
-func _solve(input: PackedFloat64Array) -> PackedFloat64Array:
+func _solve(input: PackedFloat64Array) -> PackedFloat64Array:  # hot-script: rules test fixture or QA tool, not shipped play. Per-tick work here: WRITE IT IN RUST.
 	solved += 1
 	return super._solve(input)
