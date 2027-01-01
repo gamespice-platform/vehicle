@@ -181,6 +181,7 @@ func _update_plumes(level: float) -> void:
 	_fire.emitting = level >= fire_from
 
 
+# hot-script: rules runs on an event: a crash. Per-tick work here: WRITE IT IN RUST.
 func _plume(colour: Color, size: float, life: float, amount: int, rise: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.amount = amount

@@ -156,6 +156,7 @@ func first_free_seat() -> GSVehicleSeat:
 	return GSSimVehicleView.first_free_seat(self)
 
 
+# hot-script: hook a game may override it: a field read. Per-tick work here: WRITE IT IN RUST.
 func health_fraction() -> float:
 	if def == null or def.max_health <= 0.0:
 		return 1.0
