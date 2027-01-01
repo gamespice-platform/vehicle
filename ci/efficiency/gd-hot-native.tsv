@@ -32,7 +32,6 @@ addons/gs_vehicle/core/gs_vehicle_instance.gd::driver::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_instance.gd::first_free_seat::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_instance.gd::forward_speed::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_instance.gd::has_rider::hot_gdscript	1
-addons/gs_vehicle/core/gs_vehicle_instance.gd::health_fraction::hot_gdscript	3
 addons/gs_vehicle/core/gs_vehicle_instance.gd::is_alive::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_instance.gd::is_destructible::hot_gdscript	1
 addons/gs_vehicle/core/gs_vehicle_instance.gd::is_empty::hot_gdscript	1
