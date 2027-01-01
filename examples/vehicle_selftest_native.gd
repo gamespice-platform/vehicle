@@ -75,7 +75,9 @@ func _check_tick(spawner: GSVehicleSpawner) -> void:
 		differ += int(read[0] != read[1])
 	t._check(jeep.driver() != &"", "somebody drove the second half")
 	t._check(differ == 0, "a tick of the spawner drives a car as its chassis does", "%d of 200 differ" % differ)
+	# With somebody aboard a removal waits for the next tick, and the rider cannot board the next vehicle until then.
 	spawner.remove(jeep.instance_id)
+	spawner.tick(TICK)
 
 
 func _read(chassis: GSVehicleWheeled, body: VehicleBody3D) -> PackedFloat64Array:
@@ -103,6 +105,8 @@ func _fly(spawner: GSVehicleSpawner, by_fleet: bool) -> Array:
 	var at := skiff.position()
 	var out := [at.x, at.y, at.z, skiff.forward_speed()]
 	spawner.remove(skiff.instance_id)
+	if by_fleet:
+		spawner.tick(TICK)
 	await t.get_tree().physics_frame
 	return out
 
