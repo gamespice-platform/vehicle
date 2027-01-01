@@ -139,6 +139,7 @@ static func box_of(body: RigidBody3D) -> AABB:
 
 
 ## The command a hook is handed when nobody gave one.
+# hot-script: hook asked only when a script hook got no command. Per-tick work here: WRITE IT IN RUST.
 func _blank_command() -> GSVehicleCommand:
 	return GSVehicleCommand.new()
 

@@ -191,6 +191,7 @@ func drive_from(
 
 
 ## An empty command, for Rust to fill in.
+# hot-script: hook stock commands are made in Rust; asked first and for a driver that overrides it. Per-tick work here: WRITE IT IN RUST.
 func _blank() -> GSVehicleCommand:
 	return GSVehicleCommand.new()
 
