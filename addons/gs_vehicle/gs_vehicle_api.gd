@@ -52,5 +52,7 @@ extends RefCounted
 #     _step_strays to override.
 # 22: GSVehicleCrew.think and GSVehicleCamera.view are GameSpice Sim's alone (API 396); crew/gs_vehicle_pilot.gd is gone.
 # 23: needs GameSpice Sim API 409: the animator and GSVehicleDebris have no _process; a GameSpice Sim child node runs them.
-const LEVEL := 23
-const OLDEST := 1
+# 24: Gone with the move into GameSpice Sim (needs 1129): GSVehicleBatch.is_native, drive, flush and native_drive;
+#     GSVehicleBatch.make_fleet takes no spawner. New: wing_area of the craft.
+const LEVEL := 24
+const OLDEST := 24
