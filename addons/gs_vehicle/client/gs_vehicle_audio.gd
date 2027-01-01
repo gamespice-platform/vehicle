@@ -211,6 +211,7 @@ func _loop(key: StringName) -> AudioStreamPlayer3D:
 	return player
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _tune(player: AudioStreamPlayer3D, key: StringName) -> void:
 	var reach: Vector3 = FALLOFF.get(key, NEAR)
 	player.unit_size = reach.x
